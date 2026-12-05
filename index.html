@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>المقررات الدراسية - جامعة القدس المفتوحة</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#9c7a3c">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f3ede1; --surface: #ffffff; --ink: #201b13; --muted: #6b5f4a;
+    --border: #ddd2bd; --accent: #9c7a3c; --chip-text: #faf6ee; --ok: #3f7a52;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #171310; --surface: #231d17; --ink: #f1e9da; --muted: #b7a98e;
+      --border: #3a3226; --accent: #d4ac6e; --ok: #6fb384; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #171310; --surface: #231d17; --ink: #f1e9da; --muted: #b7a98e;
+    --border: #3a3226; --accent: #d4ac6e; --ok: #6fb384; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font-family: "Tajawal", "Segoe UI", system-ui, sans-serif;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0 0 auto;
+    height: env(safe-area-inset-top, 0px); background: var(--bg); z-index: 10;
+  }
+  header {
+    position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+    background: var(--bg); border-bottom: 1px solid var(--border);
+    padding: 16px 20px 12px;
+  }
+  .header-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; max-width: 960px; margin: 0 auto; flex-wrap: wrap;
+  }
+  .brand-row { display: flex; align-items: center; gap: 12px; }
+  .brand-logo { width: 48px; height: 48px; flex-shrink: 0; object-fit: contain; }
+  .brand-text h1 { font-family: "Amiri", serif; font-size: 16px; margin: 0; font-weight: 700; line-height: 1.4; }
+  .brand-text .college-subtitle {
+    margin: 2px 0 0; font-size: 12px; color: var(--muted); font-family: "Tajawal", sans-serif; font-weight: 400;
+  }
+  .change-college-link {
+    background: none; border: none; color: var(--accent); font-size: 11.5px;
+    padding: 0; margin-top: 4px; margin-right: 60px; cursor: pointer;
+    text-decoration: underline; font-family: inherit; display: inline-block;
+  }
+  .header-actions { display: flex; align-items: center; gap: 8px; }
+  .view-toggle { display: flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .view-toggle button {
+    border: none; background: var(--surface); color: var(--muted);
+    padding: 9px 13px; font-family: inherit; font-size: 13px; cursor: pointer;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .view-toggle button + button { border-right: 1px solid var(--border); }
+  .view-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--chip-text); }
+  main { max-width: 960px; margin: 0 auto; padding: 18px 20px 48px; }
+  .count { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+  .state-msg { color: var(--muted); font-size: 14px; padding: 40px 0; text-align: center; }
+
+  #shelf.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 16px; }
+  #shelf.grid .book { display: flex; flex-direction: column; cursor: pointer; border: none; background: none; padding: 0; font-family: inherit; text-align: right; }
+  .cover-wrap { position: relative; }
+  .cover-wrap img {
+    width: 100%; aspect-ratio: 3/4; border-radius: 6px; display: block; object-fit: cover;
+    box-shadow: 0 1px 2px rgba(0,0,0,.18), inset 0 0 0 1px rgba(255,255,255,.08);
+    transition: transform .15s ease; background: var(--border);
+  }
+  #shelf.grid .book:hover img, #shelf.grid .book:focus-visible img { transform: translateY(-3px); }
+  .offline-btn {
+    position: absolute; top: 6px; left: 6px; width: 26px; height: 26px; border-radius: 7px;
+    border: none; background: rgba(32,27,19,.55); color: #faf6ee; font-size: 13px;
+    display: flex; align-items: center; justify-content: center; cursor: pointer; backdrop-filter: blur(2px);
+  }
+  .offline-btn[data-saved="true"] { background: var(--ok); }
+  #shelf.grid .meta { margin-top: 8px; }
+  #shelf.grid .meta .id { font-size: 11.5px; color: var(--muted); }
+  #shelf.grid .meta .title { font-size: 13.5px; margin-top: 2px; line-height: 1.3; }
+
+  #shelf.list { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+  #shelf.list .book {
+    display: flex; align-items: center; gap: 14px; width: 100%; border: none;
+    border-bottom: 1px solid var(--border); background: var(--surface);
+    padding: 11px 14px; font-family: inherit; text-align: right; cursor: pointer;
+  }
+  #shelf.list img { width: 38px; height: 50px; border-radius: 5px; flex-shrink: 0; object-fit: cover; background: var(--border); }
+  #shelf.list .meta .id { font-size: 11.5px; color: var(--muted); }
+  #shelf.list .meta .title { font-family: "Amiri", serif; font-size: 15px; font-weight: 700; margin-top: 1px; }
+  #shelf.list .list-offline {
+    margin-right: auto; width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--bg); font-size: 13px; display: flex; align-items: center; justify-content: center;
+  }
+  #shelf.list .list-offline[data-saved="true"] { background: var(--ok); color: #fff; border-color: var(--ok); }
+
+  dialog { border: none; border-radius: 14px 14px 0 0; padding: 0; width: 100%; max-width: 480px; margin: auto auto 0; background: var(--surface); color: var(--ink); max-height: 85vh; }
+  dialog::backdrop { background: rgba(0,0,0,.4); }
+  .sheet { padding: 22px 22px calc(22px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; max-height: 85vh; }
+  .sheet h2 { font-family: "Amiri", serif; margin: 10px 0 4px; font-size: 20px; }
+  .college-note { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; }
+  .college-list { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+  .college-option {
+    padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px;
+    background: var(--bg); color: var(--ink); font-family: inherit; font-size: 14.5px;
+    text-align: right; cursor: pointer;
+  }
+  .college-option:hover, .college-option:focus-visible { border-color: var(--accent); }
+  .back-link { background: none; border: none; color: var(--accent); font-family: inherit; font-size: 13px; cursor: pointer; padding: 0; margin-bottom: 4px; }
+
+  /* Install gate — full-screen, blocks everything until standalone (installed) mode */
+  #install-gate {
+    position: fixed; inset: 0; z-index: 1000; background: var(--bg);
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+    padding-top: calc(24px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+  .gate-card { max-width: 420px; width: 100%; text-align: center; }
+  .gate-logo { width: 72px; height: 72px; object-fit: contain; margin-bottom: 14px; }
+  .gate-card h1 { font-family: "Amiri", serif; font-size: 20px; margin: 0; }
+  .gate-card h2 { font-family: "Amiri", serif; font-size: 15px; font-weight: 400; color: var(--muted); margin: 2px 0 20px; }
+  .gate-msg { font-size: 14.5px; line-height: 1.7; margin: 0 0 20px; }
+  .gate-install-btn {
+    width: 100%; padding: 14px; border-radius: 12px; border: none;
+    background: var(--accent); color: var(--chip-text); font-family: inherit;
+    font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  .gate-steps { text-align: right; font-size: 13.5px; color: var(--muted); line-height: 1.8; margin-top: 16px; }
+  .gate-steps ol { margin: 6px 0 0; padding-inline-start: 18px; }
+  .gate-success { font-size: 14.5px; line-height: 1.7; color: var(--ok); font-weight: 700; }
+</style>
+</head>
+<body>
+
+<div id="install-gate">
+  <div class="gate-card">
+    <img class="gate-logo" src="university-logo.png" alt="شعار جامعة القدس المفتوحة" />
+    <h1>جامعة القدس المفتوحة</h1>
+    <h2>المقررات الدراسية</h2>
+    <div id="gate-body">
+      <p class="gate-msg">لإتمام الدخول إلى المكتبة، يرجى تثبيت التطبيق على جهازك أولاً.</p>
+      <button class="primary gate-install-btn" id="gate-install-btn">⬇ تثبيت التطبيق</button>
+    </div>
+  </div>
+</div>
+
+<header>
+  <div class="header-row">
+    <div class="brand">
+      <div class="brand-row">
+        <img class="brand-logo" src="university-logo.png" alt="شعار جامعة القدس المفتوحة" />
+        <div class="brand-text">
+          <h1>جامعة القدس المفتوحة</h1>
+          <p class="college-subtitle" id="subtitle-line">المقررات الدراسية</p>
+        </div>
+      </div>
+      <button id="btn-change-college" class="change-college-link">تغيير الاختيار</button>
+    </div>
+    <div class="header-actions">
+      <div class="view-toggle" role="group" aria-label="طريقة العرض">
+        <button id="btn-grid" aria-pressed="true" aria-label="عرض شبكة" title="عرض شبكة">▦</button>
+        <button id="btn-list" aria-pressed="false" aria-label="عرض قائمة" title="عرض قائمة">☰</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <p class="count" id="count"></p>
+  <div id="shelf" class="grid"></div>
+</main>
+
+<dialog id="college-sheet">
+  <div class="sheet" id="college-sheet-body"></div>
+</dialog>
+
+<script>
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("service-worker.js").catch(() => {});
+  }
+
+  const shelf = document.getElementById("shelf");
+  const countEl = document.getElementById("count");
+  const btnGrid = document.getElementById("btn-grid");
+  const btnList = document.getElementById("btn-list");
+  const collegeSheet = document.getElementById("college-sheet");
+  const collegeSheetBody = document.getElementById("college-sheet-body");
+  const subtitleLine = document.getElementById("subtitle-line");
+
+  // The books repo (content, manifest.json) is hosted separately from this
+  // app. Every Library-sourced URL below is built from this one base.
+  const LIBRARY_BASE = "https://qou-cdl.github.io/Library/";
+
+  let books = [];
+  let SECTIONS = [];
+  let selectedPath = [];
+  let visibleBooks = [];
+  let currentView = "grid";
+
+  async function loadData() {
+    shelf.innerHTML = `<p class="state-msg">...جاري تحميل المكتبة</p>`;
+    try {
+      const [manifestRes, sectionsRes] = await Promise.all([
+        fetch(LIBRARY_BASE + "manifest.json"), // cross-origin: the Library repo
+        fetch("sections.json"),                 // same-origin: this app's own file
+      ]);
+      if (!manifestRes.ok || !sectionsRes.ok) throw new Error("fetch failed");
+      const manifest = await manifestRes.json();
+      SECTIONS = await sectionsRes.json();
+      books = manifest.books.map(b => ({
+        id: b.id,
+        title: b.title,
+        path: LIBRARY_BASE + b.path,       // absolute: Library's own origin
+        section_path: b.section_path,
+        cover: LIBRARY_BASE + b.path + b.cover_image,
+      }));
+      init();
+    } catch (e) {
+      shelf.innerHTML = `<p class="state-msg">تعذّر تحميل بيانات المكتبة. تأكد من اتصال الإنترنت ومن أن مستودع Library يعمل بشكل صحيح.</p>`;
+    }
+  }
+
+  function findCollege(slug) { return SECTIONS.find(c => c.slug === slug); }
+
+  function resolvePath(slugPath) {
+    let level = SECTIONS;
+    const resolved = [];
+    for (const slug of slugPath) {
+      const node = level.find(n => n.slug === slug);
+      if (!node) break;
+      resolved.push(node);
+      level = node.children || [];
+    }
+    return resolved;
+  }
+
+  function isPrefix(prefix, full) {
+    return prefix.length <= full.length && prefix.every((s, i) => full[i] === s);
+  }
+
+  function computeVisibleBooks() {
+    return books.filter(b => {
+      if (b.section_path[0] === "public") return true;
+      return isPrefix(b.section_path, selectedPath);
+    });
+  }
+
+  function updateSubtitle() {
+    const names = resolvePath(selectedPath).map(n => n.name);
+    subtitleLine.textContent = ["المقررات الدراسية", ...names].join(" - ");
+  }
+
+  function getOfflineSet() {
+    try { return new Set(JSON.parse(localStorage.getItem("library-offline") || "[]")); }
+    catch (e) { return new Set(); }
+  }
+  function saveOfflineSet(set) {
+    try { localStorage.setItem("library-offline", JSON.stringify([...set])); } catch (e) {}
+  }
+  let offlineSet = getOfflineSet();
+
+  function render() {
+    countEl.textContent = `${visibleBooks.length} كتب متاحة`;
+    shelf.innerHTML = visibleBooks.map(b => `
+      <button class="book" data-id="${b.id}">
+        <span class="cover-wrap">
+          <img src="${b.cover}" alt="${b.title}" loading="lazy">
+          <span class="offline-btn" data-id="${b.id}" data-saved="${offlineSet.has(b.id)}" title="تحميل للعمل بدون إنترنت">${offlineSet.has(b.id) ? "✓" : "⬇"}</span>
+        </span>
+        <span class="meta">
+          <span class="id">${b.id.split("/").pop()}</span>
+          <span class="title">${b.title}</span>
+        </span>
+      </button>
+    `).join("");
+  }
+
+  function renderList() {
+    countEl.textContent = `${visibleBooks.length} كتب متاحة`;
+    shelf.innerHTML = visibleBooks.map(b => `
+      <button class="book" data-id="${b.id}">
+        <img src="${b.cover}" alt="${b.title}" loading="lazy">
+        <span class="meta">
+          <span class="id">${b.id.split("/").pop()}</span>
+          <span class="title">${b.title}</span>
+        </span>
+        <span class="list-offline" data-id="${b.id}" data-saved="${offlineSet.has(b.id)}" title="تحميل للعمل بدون إنترنت">${offlineSet.has(b.id) ? "✓" : "⬇"}</span>
+      </button>
+    `).join("");
+  }
+
+  function setView(view) {
+    shelf.className = view;
+    if (view === "grid") render(); else renderList();
+    btnGrid.setAttribute("aria-pressed", String(view === "grid"));
+    btnList.setAttribute("aria-pressed", String(view === "list"));
+    try { localStorage.setItem("library-view", view); } catch (e) {}
+  }
+
+  function toggleOffline(id) {
+    const book = books.find(b => b.id === id);
+    if (offlineSet.has(id)) {
+      offlineSet.delete(id);
+      navigator.serviceWorker?.controller?.postMessage({ type: "REMOVE_BOOK", bookId: id });
+    } else {
+      offlineSet.add(id);
+      navigator.serviceWorker?.controller?.postMessage({ type: "CACHE_BOOK", bookId: id, path: book.path });
+    }
+    saveOfflineSet(offlineSet);
+  }
+
+  shelf.addEventListener("click", (e) => {
+    const offlineHit = e.target.closest(".offline-btn, .list-offline");
+    if (offlineHit) {
+      e.stopPropagation();
+      toggleOffline(offlineHit.dataset.id);
+      setView(currentView);
+      return;
+    }
+    const card = e.target.closest(".book");
+    if (!card) return;
+    const book = books.find(b => b.id === card.dataset.id);
+    if (!book) return;
+    window.location.href = book.path + "index.html"; // open the book directly
+  });
+
+  btnGrid.addEventListener("click", () => { currentView = "grid"; setView(currentView); });
+  btnList.addEventListener("click", () => { currentView = "list"; setView(currentView); });
+
+  // ---- Generic N-level section picker ----
+  function applySelection() {
+    visibleBooks = computeVisibleBooks();
+    updateSubtitle();
+    setView(currentView);
+  }
+
+  let draftPath = [];
+
+  function currentLevelOptions() {
+    let level = SECTIONS;
+    for (const slug of draftPath) {
+      const node = level.find(n => n.slug === slug);
+      if (!node) return [];
+      level = node.children || [];
+    }
+    return level;
+  }
+
+  function renderStep(forced) {
+    const options = currentLevelOptions();
+    const resolved = resolvePath(draftPath);
+    const stepTitle = draftPath.length === 0 ? "اختر كليتك" : "اختر التخصص";
+    const backBtn = draftPath.length > 0 ? `<button class="back-link" id="back-step">‹ رجوع</button>` : "";
+    const breadcrumb = resolved.length
+      ? `<p class="college-note">${resolved.map(n => n.name).join(" - ")}</p>` : "";
+
+    collegeSheetBody.innerHTML = `
+      ${backBtn}
+      <h2>${stepTitle}</h2>
+      ${breadcrumb || '<p class="college-note">سيتم عرض كتب اختيارك دائماً مع الكتب العامة.</p>'}
+      <div class="college-list" id="step-list">
+        ${options.map(o => `<button class="college-option" data-slug="${o.slug}">${o.name}</button>`).join("")}
+      </div>
+    `;
+
+    const backEl = collegeSheetBody.querySelector("#back-step");
+    if (backEl) backEl.addEventListener("click", () => { draftPath.pop(); renderStep(forced); });
+
+    collegeSheetBody.querySelector("#step-list").addEventListener("click", (e) => {
+      const opt = e.target.closest(".college-option");
+      if (!opt) return;
+      draftPath.push(opt.dataset.slug);
+      const node = options.find(o => o.slug === opt.dataset.slug);
+      if (node.children && node.children.length) {
+        renderStep(forced);
+      } else {
+        selectedPath = draftPath.slice();
+        try { localStorage.setItem("library-section-path", JSON.stringify(selectedPath)); } catch (e2) {}
+        applySelection();
+        collegeSheet.close();
+      }
+    });
+  }
+
+  function openCollegeSelect(forced) {
+    draftPath = [];
+    renderStep(forced);
+    collegeSheet.dataset.forced = forced ? "true" : "false";
+    collegeSheet.showModal();
+  }
+  collegeSheet.addEventListener("cancel", (e) => {
+    if (collegeSheet.dataset.forced === "true") e.preventDefault();
+  });
+  document.getElementById("btn-change-college").addEventListener("click", () => openCollegeSelect(false));
+
+  function init() {
+    try { currentView = (localStorage.getItem("library-view") === "list") ? "list" : "grid"; } catch (e) {}
+
+    try {
+      const saved = JSON.parse(localStorage.getItem("library-section-path") || "null");
+      if (Array.isArray(saved) && resolvePath(saved).length === saved.length) {
+        const last = resolvePath(saved).pop();
+        if (last && !(last.children && last.children.length)) selectedPath = saved;
+      }
+    } catch (e) {}
+
+    applySelection();
+
+    if (selectedPath.length === 0) openCollegeSelect(true);
+  }
+
+  // ---- Install gate ----
+  // Blocks the whole app until the page is actually running as the installed
+  // app (display-mode: standalone / navigator.standalone on iOS). This can't
+  // be faked by just clicking through a prompt — the student has to close the
+  // browser tab and open the real installed icon to ever get past it.
+  //
+  // Click tracking here is LOCAL to this device only (localStorage) — there
+  // is no backend in this project to collect it centrally across students.
+  function isStandalone() {
+    return window.matchMedia("(display-mode: standalone)").matches ||
+           window.navigator.standalone === true;
+  }
+
+  function trackGateEvent(name) {
+    try {
+      const key = "install_gate_events";
+      const log = JSON.parse(localStorage.getItem(key) || "[]");
+      log.push({ event: name, at: new Date().toISOString() });
+      localStorage.setItem(key, JSON.stringify(log.slice(-50))); // keep last 50
+    } catch (e) {}
+  }
+
+  const gate = document.getElementById("install-gate");
+  const gateBody = document.getElementById("gate-body");
+
+  let deferredPrompt = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+  });
+
+  window.addEventListener("appinstalled", () => {
+    trackGateEvent("appinstalled");
+    gateBody.innerHTML = `<p class="gate-success">تم التثبيت بنجاح ✓<br>يرجى إغلاق المتصفح وفتح التطبيق من الشاشة الرئيسية الآن.</p>`;
+  });
+
+  function showManualSteps() {
+    const ua = navigator.userAgent || "";
+    const isIOS = /iphone|ipad|ipod/i.test(ua);
+    gateBody.innerHTML = isIOS
+      ? `<p class="gate-msg">على آيفون/آيباد (متصفح Safari):</p>
+         <div class="gate-steps"><ol>
+           <li>اضغط زر المشاركة (Share) في شريط المتصفح</li>
+           <li>اختر "إضافة إلى الشاشة الرئيسية" Add to Home Screen</li>
+           <li>اضغط "إضافة"</li>
+           <li>أغلق المتصفح وافتح الأيقونة الجديدة من شاشتك الرئيسية</li>
+         </ol></div>`
+      : `<p class="gate-msg">على أندرويد (متصفح Chrome):</p>
+         <div class="gate-steps"><ol>
+           <li>افتح القائمة (⋮) أعلى المتصفح</li>
+           <li>اختر "تثبيت التطبيق" أو "إضافة إلى الشاشة الرئيسية"</li>
+           <li>اضغط "تثبيت"</li>
+           <li>أغلق المتصفح وافتح الأيقونة الجديدة من شاشتك الرئيسية</li>
+         </ol></div>`;
+  }
+
+  document.getElementById("gate-install-btn").addEventListener("click", async () => {
+    trackGateEvent("install_button_clicked");
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      const choice = await deferredPrompt.userChoice;
+      trackGateEvent("prompt_outcome_" + choice.outcome); // "accepted" or "dismissed"
+      deferredPrompt = null;
+      if (choice.outcome !== "accepted") showManualSteps();
+      return;
+    }
+    showManualSteps();
+  });
+
+  if (isStandalone()) {
+    gate.style.display = "none";
+    loadData();
+  } else {
+    // Still load data in the background is unnecessary here — nothing
+    // renders behind the gate, so we simply wait for the real install.
+    trackGateEvent("gate_shown");
+  }
+
+  // If the student installs and we detect standalone mode on a later check
+  // (some browsers update matchMedia without a full reload), re-evaluate.
+  window.matchMedia("(display-mode: standalone)").addEventListener("change", (e) => {
+    if (e.matches) { gate.style.display = "none"; loadData(); }
+  });
+</script>
+</body>
+</html>
