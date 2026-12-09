@@ -138,6 +138,33 @@
   .gate-steps { text-align: right; font-size: 13.5px; color: var(--muted); line-height: 1.8; margin-top: 16px; }
   .gate-steps ol { margin: 6px 0 0; padding-inline-start: 18px; }
   .gate-success { font-size: 14.5px; line-height: 1.7; color: var(--ok); font-weight: 700; }
+
+  #token-gate {
+    position: fixed; inset: 0; z-index: 1001; background: var(--bg);
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .token-input {
+    width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--ink); font-family: inherit; font-size: 14px;
+    text-align: center; direction: ltr; margin-bottom: 8px;
+  }
+  .token-error { color: #c0392b; font-size: 13px; min-height: 18px; margin: 0 0 10px; }
+
+  #book-viewer {
+    position: fixed; inset: 0; z-index: 900; background: var(--bg);
+    display: none; flex-direction: column;
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .viewer-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--surface);
+  }
+  .viewer-bar span { font-family: "Amiri", serif; font-size: 15px; font-weight: 700; }
+  .viewer-bar button {
+    border: 1px solid var(--border); background: var(--bg); color: var(--ink);
+    border-radius: 8px; padding: 7px 12px; font-family: inherit; font-size: 13px; cursor: pointer;
+  }
+  #book-viewer-frame { flex: 1; border: none; width: 100%; background: #fff; }
 </style>
 </head>
 <body>
@@ -152,6 +179,26 @@
       <button class="primary gate-install-btn" id="gate-install-btn">⬇ تثبيت التطبيق</button>
     </div>
   </div>
+</div>
+
+<div id="token-gate" style="display:none;">
+  <div class="gate-card">
+    <img class="gate-logo" src="university-logo.png" alt="شعار جامعة القدس المفتوحة" />
+    <h1>جامعة القدس المفتوحة</h1>
+    <h2>المقررات الدراسية — استخدام داخلي</h2>
+    <p class="gate-msg">الرجاء إدخال رمز الوصول (token) للمتابعة.</p>
+    <input type="password" id="token-input" class="token-input" placeholder="رمز الوصول" autocomplete="off" />
+    <p class="token-error" id="token-error"></p>
+    <button class="primary gate-install-btn" id="token-submit-btn">متابعة</button>
+  </div>
+</div>
+
+<div id="book-viewer">
+  <div class="viewer-bar">
+    <span id="book-viewer-title"></span>
+    <button id="book-viewer-close">✕ إغلاق</button>
+  </div>
+  <iframe id="book-viewer-frame" title="عرض الكتاب"></iframe>
 </div>
 
 <header>
@@ -197,9 +244,53 @@
   const collegeSheetBody = document.getElementById("college-sheet-body");
   const subtitleLine = document.getElementById("subtitle-line");
 
-  // The books repo (content, manifest.json) is hosted separately from this
-  // app. Every Library-sourced URL below is built from this one base.
-  const LIBRARY_BASE = "https://qou-cdl.github.io/Library/";
+  // Library is a private repo now, so every single file — manifest.json,
+  // every cover, every book — is fetched through GitHub's authenticated
+  // Contents API, never a plain public URL. sections.json stays local;
+  // it's this app's own config, not Library content.
+  const GH_OWNER = "qou-cdl";
+  const GH_REPO = "Library";
+  const TOKEN_KEY = "gh_library_token";
+
+  const coverUrlCache = new Map(); // relPath -> blob: URL, so we don't re-fetch a cover every render()
+
+  function getToken() { return localStorage.getItem(TOKEN_KEY); }
+  function setToken(t) { localStorage.setItem(TOKEN_KEY, t); }
+  function clearToken() { localStorage.removeItem(TOKEN_KEY); }
+
+  // Fetches one exact file from Library by its path (relative to repo root).
+  // Returns the raw Response — caller decides .json() / .blob() / .text().
+  async function fetchFromLibrary(relPath) {
+    const token = getToken();
+    if (!token) throw new Error("no-token");
+    const url = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/contents/${relPath}`;
+    const res = await fetch(url, {
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "Accept": "application/vnd.github.raw+json",
+      },
+    });
+    if (res.status === 401 || res.status === 403) {
+      clearToken();
+      throw new Error("auth-failed");
+    }
+    if (!res.ok) throw new Error("fetch-failed:" + res.status);
+    return res;
+  }
+
+  async function getCoverUrl(book) {
+    const relPath = book.path + book.cover_image;
+    if (coverUrlCache.has(relPath)) return coverUrlCache.get(relPath);
+    try {
+      const res = await fetchFromLibrary(relPath);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      coverUrlCache.set(relPath, url);
+      return url;
+    } catch (e) {
+      return ""; // broken image is an acceptable fallback; token errors are handled where they're thrown
+    }
+  }
 
   let books = [];
   let SECTIONS = [];
@@ -210,23 +301,26 @@
   async function loadData() {
     shelf.innerHTML = `<p class="state-msg">...جاري تحميل المكتبة</p>`;
     try {
-      const [manifestRes, sectionsRes] = await Promise.all([
-        fetch(LIBRARY_BASE + "manifest.json"), // cross-origin: the Library repo
-        fetch("sections.json"),                 // same-origin: this app's own file
-      ]);
-      if (!manifestRes.ok || !sectionsRes.ok) throw new Error("fetch failed");
-      const manifest = await manifestRes.json();
+      const sectionsRes = await fetch("sections.json"); // same-origin: this app's own file
+      if (!sectionsRes.ok) throw new Error("fetch failed");
       SECTIONS = await sectionsRes.json();
+
+      const manifestRes = await fetchFromLibrary("manifest.json");
+      const manifest = await manifestRes.json();
       books = manifest.books.map(b => ({
         id: b.id,
         title: b.title,
-        path: LIBRARY_BASE + b.path,       // absolute: Library's own origin
+        path: b.path, // relative to Library's repo root — used to build further API paths
         section_path: b.section_path,
-        cover: LIBRARY_BASE + b.path + b.cover_image,
+        cover_image: b.cover_image,
       }));
       init();
     } catch (e) {
-      shelf.innerHTML = `<p class="state-msg">تعذّر تحميل بيانات المكتبة. تأكد من اتصال الإنترنت ومن أن مستودع Library يعمل بشكل صحيح.</p>`;
+      if (e.message === "no-token" || e.message === "auth-failed") {
+        showTokenGate(e.message === "auth-failed" ? "الرمز غير صالح أو انتهت صلاحيته. يرجى إدخاله مجدداً." : "");
+      } else {
+        shelf.innerHTML = `<p class="state-msg">تعذّر تحميل بيانات المكتبة. تأكد من اتصال الإنترنت.</p>`;
+      }
     }
   }
 
@@ -269,13 +363,24 @@
   }
   let offlineSet = getOfflineSet();
 
+  function loadCoversInto(container) {
+    // Covers need an authenticated fetch each, so they can't be set as a
+    // plain src= string — paint the shelf first, then fill covers in as
+    // each one resolves.
+    container.querySelectorAll("img[data-book-id]").forEach(async (img) => {
+      const book = books.find(b => b.id === img.dataset.bookId);
+      if (!book) return;
+      const url = await getCoverUrl(book);
+      if (url) img.src = url;
+    });
+  }
+
   function render() {
     countEl.textContent = `${visibleBooks.length} كتب متاحة`;
     shelf.innerHTML = visibleBooks.map(b => `
       <button class="book" data-id="${b.id}">
         <span class="cover-wrap">
-          <img src="${b.cover}" alt="${b.title}" loading="lazy">
-          <span class="offline-btn" data-id="${b.id}" data-saved="${offlineSet.has(b.id)}" title="تحميل للعمل بدون إنترنت">${offlineSet.has(b.id) ? "✓" : "⬇"}</span>
+          <img data-book-id="${b.id}" alt="${b.title}" loading="lazy">
         </span>
         <span class="meta">
           <span class="id">${b.id.split("/").pop()}</span>
@@ -283,20 +388,21 @@
         </span>
       </button>
     `).join("");
+    loadCoversInto(shelf);
   }
 
   function renderList() {
     countEl.textContent = `${visibleBooks.length} كتب متاحة`;
     shelf.innerHTML = visibleBooks.map(b => `
       <button class="book" data-id="${b.id}">
-        <img src="${b.cover}" alt="${b.title}" loading="lazy">
+        <img data-book-id="${b.id}" alt="${b.title}" loading="lazy">
         <span class="meta">
           <span class="id">${b.id.split("/").pop()}</span>
           <span class="title">${b.title}</span>
         </span>
-        <span class="list-offline" data-id="${b.id}" data-saved="${offlineSet.has(b.id)}" title="تحميل للعمل بدون إنترنت">${offlineSet.has(b.id) ? "✓" : "⬇"}</span>
       </button>
     `).join("");
+    loadCoversInto(shelf);
   }
 
   function setView(view) {
@@ -307,31 +413,44 @@
     try { localStorage.setItem("library-view", view); } catch (e) {}
   }
 
-  function toggleOffline(id) {
-    const book = books.find(b => b.id === id);
-    if (offlineSet.has(id)) {
-      offlineSet.delete(id);
-      navigator.serviceWorker?.controller?.postMessage({ type: "REMOVE_BOOK", bookId: id });
-    } else {
-      offlineSet.add(id);
-      navigator.serviceWorker?.controller?.postMessage({ type: "CACHE_BOOK", bookId: id, path: book.path });
+  // Per-book "offline download" paused for now: it relied on the service
+  // worker fetching content with no auth header, which can't work against a
+  // private repo. Needs a real decision on whether an internal staff tool
+  // still wants offline caching before rebuilding it against the token flow.
+
+  const viewer = document.getElementById("book-viewer");
+  const viewerFrame = document.getElementById("book-viewer-frame");
+  const viewerTitle = document.getElementById("book-viewer-title");
+
+  async function openBook(book) {
+    viewerTitle.textContent = book.title;
+    viewerFrame.srcdoc = `<p style="font-family:sans-serif;padding:20px;">...جاري التحميل</p>`;
+    viewer.style.display = "flex";
+    try {
+      const res = await fetchFromLibrary(book.path + "index.html");
+      const html = await res.text();
+      viewerFrame.srcdoc = html;
+    } catch (e) {
+      if (e.message === "no-token" || e.message === "auth-failed") {
+        viewer.style.display = "none";
+        showTokenGate(e.message === "auth-failed" ? "الرمز غير صالح أو انتهت صلاحيته. يرجى إدخاله مجدداً." : "");
+      } else {
+        viewerFrame.srcdoc = `<p style="font-family:sans-serif;padding:20px;">تعذّر تحميل الكتاب.</p>`;
+      }
     }
-    saveOfflineSet(offlineSet);
   }
 
+  document.getElementById("book-viewer-close").addEventListener("click", () => {
+    viewer.style.display = "none";
+    viewerFrame.srcdoc = "";
+  });
+
   shelf.addEventListener("click", (e) => {
-    const offlineHit = e.target.closest(".offline-btn, .list-offline");
-    if (offlineHit) {
-      e.stopPropagation();
-      toggleOffline(offlineHit.dataset.id);
-      setView(currentView);
-      return;
-    }
     const card = e.target.closest(".book");
     if (!card) return;
     const book = books.find(b => b.id === card.dataset.id);
     if (!book) return;
-    window.location.href = book.path + "index.html"; // open the book directly
+    openBook(book);
   });
 
   btnGrid.addEventListener("click", () => { currentView = "grid"; setView(currentView); });
@@ -418,6 +537,29 @@
 
     if (selectedPath.length === 0) openCollegeSelect(true);
   }
+
+  // ---- Token gate ----
+  const tokenGate = document.getElementById("token-gate");
+  const tokenInput = document.getElementById("token-input");
+  const tokenError = document.getElementById("token-error");
+
+  function showTokenGate(errorMsg) {
+    tokenGate.style.display = "flex";
+    tokenError.textContent = errorMsg || "";
+    tokenInput.value = "";
+    tokenInput.focus();
+  }
+
+  document.getElementById("token-submit-btn").addEventListener("click", async () => {
+    const value = tokenInput.value.trim();
+    if (!value) { tokenError.textContent = "الرجاء إدخال الرمز."; return; }
+    setToken(value);
+    tokenGate.style.display = "none";
+    await loadData(); // re-attempt; loadData() re-shows this gate itself if the token turns out invalid
+  });
+  tokenInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") document.getElementById("token-submit-btn").click();
+  });
 
   // ---- Install gate ----
   // Blocks the whole app until the page is actually running as the installed
