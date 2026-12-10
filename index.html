@@ -32,6 +32,8 @@
     font-family: "Tajawal", "Segoe UI", system-ui, sans-serif;
     padding-top: env(safe-area-inset-top, 0px);
     padding-bottom: env(safe-area-inset-bottom, 0px);
+    display: flex;
+    flex-direction: column;
   }
   body::before {
     content: ""; position: fixed; inset: 0 0 auto;
@@ -41,6 +43,7 @@
     position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
     background: var(--bg); border-bottom: 1px solid var(--border);
     padding: 16px 20px 12px;
+    flex-shrink: 0;
   }
   .header-row {
     display: flex; align-items: center; justify-content: space-between;
@@ -66,7 +69,32 @@
   }
   .view-toggle button + button { border-right: 1px solid var(--border); }
   .view-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--chip-text); }
-  main { max-width: 960px; margin: 0 auto; padding: 18px 20px 48px; }
+  .close-book-btn {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--ink);
+    padding: 9px 14px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .close-book-btn:hover, .close-book-btn:focus-visible {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  main {
+    position: relative;
+    flex: 1;
+    width: 100%;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 18px 20px 48px;
+  }
   .count { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
   .state-msg { color: var(--muted); font-size: 14px; padding: 40px 0; text-align: center; }
 
@@ -150,21 +178,16 @@
   }
   .token-error { color: #c0392b; font-size: 13px; min-height: 18px; margin: 0 0 10px; }
 
-  #book-viewer {
-    position: fixed; inset: 0; z-index: 900; background: var(--bg);
-    display: none; flex-direction: column;
-    padding-top: env(safe-area-inset-top, 0px);
+  #book-viewer-frame {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    display: none;
+    border: none;
+    width: 100%;
+    height: 100%;
+    background: #fff;
   }
-  .viewer-bar {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--surface);
-  }
-  .viewer-bar span { font-family: "Amiri", serif; font-size: 15px; font-weight: 700; }
-  .viewer-bar button {
-    border: 1px solid var(--border); background: var(--bg); color: var(--ink);
-    border-radius: 8px; padding: 7px 12px; font-family: inherit; font-size: 13px; cursor: pointer;
-  }
-  #book-viewer-frame { flex: 1; border: none; width: 100%; background: #fff; }
 </style>
 </head>
 <body>
@@ -193,14 +216,6 @@
   </div>
 </div>
 
-<div id="book-viewer">
-  <div class="viewer-bar">
-    <span id="book-viewer-title"></span>
-    <button id="book-viewer-close">✕ إغلاق</button>
-  </div>
-  <iframe id="book-viewer-frame" title="عرض الكتاب"></iframe>
-</div>
-
 <header>
   <div class="header-row">
     <div class="brand">
@@ -214,10 +229,11 @@
       <button id="btn-change-college" class="change-college-link">تغيير الاختيار</button>
     </div>
     <div class="header-actions">
-      <div class="view-toggle" role="group" aria-label="طريقة العرض">
+      <div class="view-toggle" id="view-toggle" role="group" aria-label="طريقة العرض">
         <button id="btn-grid" aria-pressed="true" aria-label="عرض شبكة" title="عرض شبكة">▦</button>
         <button id="btn-list" aria-pressed="false" aria-label="عرض قائمة" title="عرض قائمة">☰</button>
       </div>
+      <button id="btn-close-book" class="close-book-btn" aria-label="إغلاق الكتاب">✕ إغلاق</button>
     </div>
   </div>
 </header>
@@ -225,6 +241,7 @@
 <main>
   <p class="count" id="count"></p>
   <div id="shelf" class="grid"></div>
+  <iframe id="book-viewer-frame" title="عرض الكتاب"></iframe>
 </main>
 
 <dialog id="college-sheet">
@@ -238,8 +255,10 @@
 
   const shelf = document.getElementById("shelf");
   const countEl = document.getElementById("count");
+  const viewToggle = document.getElementById("view-toggle");
   const btnGrid = document.getElementById("btn-grid");
   const btnList = document.getElementById("btn-list");
+  const btnCloseBook = document.getElementById("btn-close-book");
   const collegeSheet = document.getElementById("college-sheet");
   const collegeSheetBody = document.getElementById("college-sheet-body");
   const subtitleLine = document.getElementById("subtitle-line");
@@ -418,21 +437,29 @@
   // private repo. Needs a real decision on whether an internal staff tool
   // still wants offline caching before rebuilding it against the token flow.
 
-  const viewer = document.getElementById("book-viewer");
   const viewerFrame = document.getElementById("book-viewer-frame");
-  const viewerTitle = document.getElementById("book-viewer-title");
+
+  function closeBook() {
+    viewerFrame.style.display = "none";
+    viewerFrame.srcdoc = "";
+    btnCloseBook.style.display = "none";
+    viewToggle.style.display = "flex";
+    updateSubtitle();
+  }
 
   async function openBook(book) {
-    viewerTitle.textContent = book.title;
+    subtitleLine.textContent = book.title;
+    viewToggle.style.display = "none";
+    btnCloseBook.style.display = "flex";
     viewerFrame.srcdoc = `<p style="font-family:sans-serif;padding:20px;">...جاري التحميل</p>`;
-    viewer.style.display = "flex";
+    viewerFrame.style.display = "block";
     try {
       const res = await fetchFromLibrary(book.path + "index.html");
       const html = await res.text();
       viewerFrame.srcdoc = html;
     } catch (e) {
       if (e.message === "no-token" || e.message === "auth-failed") {
-        viewer.style.display = "none";
+        closeBook();
         showTokenGate(e.message === "auth-failed" ? "الرمز غير صالح أو انتهت صلاحيته. يرجى إدخاله مجدداً." : "");
       } else {
         viewerFrame.srcdoc = `<p style="font-family:sans-serif;padding:20px;">تعذّر تحميل الكتاب.</p>`;
@@ -440,10 +467,7 @@
     }
   }
 
-  document.getElementById("book-viewer-close").addEventListener("click", () => {
-    viewer.style.display = "none";
-    viewerFrame.srcdoc = "";
-  });
+  btnCloseBook.addEventListener("click", closeBook);
 
   shelf.addEventListener("click", (e) => {
     const card = e.target.closest(".book");
@@ -458,6 +482,7 @@
 
   // ---- Generic N-level section picker ----
   function applySelection() {
+    closeBook();
     visibleBooks = computeVisibleBooks();
     updateSubtitle();
     setView(currentView);
