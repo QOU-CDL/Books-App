@@ -28,8 +28,6 @@
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body {
-    display: flex;
-    flex-direction: column;
     background: var(--bg); color: var(--ink);
     font-family: "Tajawal", "Segoe UI", system-ui, sans-serif;
     padding-top: env(safe-area-inset-top, 0px);
@@ -39,16 +37,21 @@
     content: ""; position: fixed; inset: 0 0 auto;
     height: env(safe-area-inset-top, 0px); background: var(--bg); z-index: 10;
   }
+
+  /* Library Shell */
+  #library-shell { min-height: 100%; }
+  body.reading-mode #library-shell { display: none; }
+
   header {
-    position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
+    position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
     background: var(--bg); border-bottom: 1px solid var(--border);
-    padding: 16px 20px 12px; flex-shrink: 0;
+    padding: 16px 20px 12px;
   }
   .header-row {
     display: flex; align-items: center; justify-content: space-between;
     gap: 10px; max-width: 960px; margin: 0 auto; flex-wrap: wrap;
   }
-  .brand-row { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+  .brand-row { display: flex; align-items: center; gap: 12px; }
   .brand-logo { width: 48px; height: 48px; flex-shrink: 0; object-fit: contain; }
   .brand-text h1 { font-family: "Amiri", serif; font-size: 16px; margin: 0; font-weight: 700; line-height: 1.4; }
   .brand-text .college-subtitle {
@@ -60,11 +63,6 @@
     text-decoration: underline; font-family: inherit; display: inline-block;
   }
   .header-actions { display: flex; align-items: center; gap: 8px; }
-  .back-to-shelf-btn {
-    display: none; border: 1px solid var(--border); background: var(--surface);
-    color: var(--ink); border-radius: 10px; padding: 8px 13px;
-    font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
-  }
   .view-toggle { display: flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
   .view-toggle button {
     border: none; background: var(--surface); color: var(--muted);
@@ -74,35 +72,7 @@
   .view-toggle button + button { border-right: 1px solid var(--border); }
   .view-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--chip-text); }
 
-  /* <main> acts as the positioning anchor for both the shelf and the course iframe */
-  main {
-    position: relative;
-    flex: 1;
-    width: 100%;
-    max-width: 960px;
-    margin: 0 auto;
-    padding: 18px 20px 48px;
-  }
-  main.is-reading {
-    max-width: 100%;
-    padding: 0;
-    overflow: hidden;
-  }
-
-  #book-viewer-frame {
-    display: none;
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    border: none;
-    z-index: 10;
-    background: #fff;
-  }
-  main.is-reading #book-viewer-frame {
-    display: block;
-  }
-
+  main { max-width: 960px; margin: 0 auto; padding: 18px 20px 48px; }
   .count { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
   .state-msg { color: var(--muted); font-size: 14px; padding: 40px 0; text-align: center; }
 
@@ -129,6 +99,26 @@
   #shelf.list .meta .id { font-size: 11.5px; color: var(--muted); }
   #shelf.list .meta .title { font-family: "Amiri", serif; font-size: 15px; font-weight: 700; margin-top: 1px; }
 
+  /* Full-screen Course Viewport (replaces entire screen cleanly without headers/bars) */
+  #course-stage {
+    display: none;
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    z-index: 50;
+    background: #fff;
+  }
+  body.reading-mode #course-stage {
+    display: block;
+  }
+  #course-frame {
+    width: 100%;
+    height: 100%;
+    border: none;
+    display: block;
+  }
+
   dialog { border: none; border-radius: 14px 14px 0 0; padding: 0; width: 100%; max-width: 480px; margin: auto auto 0; background: var(--surface); color: var(--ink); max-height: 85vh; }
   dialog::backdrop { background: rgba(0,0,0,.4); }
   .sheet { padding: 22px 22px calc(22px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; max-height: 85vh; }
@@ -143,7 +133,7 @@
   .college-option:hover, .college-option:focus-visible { border-color: var(--accent); }
   .back-link { background: none; border: none; color: var(--accent); font-family: inherit; font-size: 13px; cursor: pointer; padding: 0; margin-bottom: 4px; }
 
-  /* Install gate */
+  /* Install & Token Gates */
   #install-gate {
     position: fixed; inset: 0; z-index: 1000; background: var(--bg);
     display: flex; align-items: center; justify-content: center; padding: 24px;
@@ -202,33 +192,39 @@
   </div>
 </div>
 
-<header>
-  <div class="header-row">
-    <div class="brand">
-      <div class="brand-row" id="brand-home" title="العودة إلى المكتبة">
-        <img class="brand-logo" src="university-logo.png" alt="شعار جامعة القدس المفتوحة" />
-        <div class="brand-text">
-          <h1>جامعة القدس المفتوحة</h1>
-          <p class="college-subtitle" id="subtitle-line">المقررات الدراسية</p>
+<!-- Library View -->
+<div id="library-shell">
+  <header>
+    <div class="header-row">
+      <div class="brand">
+        <div class="brand-row">
+          <img class="brand-logo" src="university-logo.png" alt="شعار جامعة القدس المفتوحة" />
+          <div class="brand-text">
+            <h1>جامعة القدس المفتوحة</h1>
+            <p class="college-subtitle" id="subtitle-line">المقررات الدراسية</p>
+          </div>
+        </div>
+        <button id="btn-change-college" class="change-college-link">تغيير الاختيار</button>
+      </div>
+      <div class="header-actions">
+        <div class="view-toggle" role="group" aria-label="طريقة العرض">
+          <button id="btn-grid" aria-pressed="true" aria-label="عرض شبكة" title="عرض شبكة">▦</button>
+          <button id="btn-list" aria-pressed="false" aria-label="عرض قائمة" title="عرض قائمة">☰</button>
         </div>
       </div>
-      <button id="btn-change-college" class="change-college-link">تغيير الاختيار</button>
     </div>
-    <div class="header-actions">
-      <button id="btn-back-shelf" class="back-to-shelf-btn">✕ إغلاق المقرر</button>
-      <div class="view-toggle" id="view-toggle" role="group" aria-label="طريقة العرض">
-        <button id="btn-grid" aria-pressed="true" aria-label="عرض شبكة" title="عرض شبكة">▦</button>
-        <button id="btn-list" aria-pressed="false" aria-label="عرض قائمة" title="عرض قائمة">☰</button>
-      </div>
-    </div>
-  </div>
-</header>
+  </header>
 
-<main id="main-container">
-  <p class="count" id="count"></p>
-  <div id="shelf" class="grid"></div>
-  <iframe id="book-viewer-frame" title="عرض الكتاب"></iframe>
-</main>
+  <main>
+    <p class="count" id="count"></p>
+    <div id="shelf" class="grid"></div>
+  </main>
+</div>
+
+<!-- Full-Viewport Course Stage -->
+<div id="course-stage">
+  <iframe id="course-frame" title="عرض المقرر"></iframe>
+</div>
 
 <dialog id="college-sheet">
   <div class="sheet" id="college-sheet-body"></div>
@@ -239,21 +235,19 @@
     navigator.serviceWorker.register("service-worker.js").catch(() => {});
   }
 
-  const mainContainer = document.getElementById("main-container");
   const shelf = document.getElementById("shelf");
   const countEl = document.getElementById("count");
   const btnGrid = document.getElementById("btn-grid");
   const btnList = document.getElementById("btn-list");
-  const viewToggle = document.getElementById("view-toggle");
-  const btnBackShelf = document.getElementById("btn-back-shelf");
   const collegeSheet = document.getElementById("college-sheet");
   const collegeSheetBody = document.getElementById("college-sheet-body");
   const subtitleLine = document.getElementById("subtitle-line");
-  const viewerFrame = document.getElementById("book-viewer-frame");
+  const courseFrame = document.getElementById("course-frame");
 
   const GH_OWNER = "qou-cdl";
   const GH_REPO = "Library";
   const TOKEN_KEY = "gh_library_token";
+  const DEFAULT_TITLE = "المقررات الدراسية - جامعة القدس المفتوحة";
 
   const coverUrlCache = new Map();
   const assetBlobCache = new Map();
@@ -324,6 +318,7 @@
         id: b.id,
         title: b.title,
         path: b.path,
+        file: b.file || "index.html",
         section_path: b.section_path,
         cover_image: b.cover_image,
       }));
@@ -360,11 +355,7 @@
     });
   }
 
-  function updateSubtitle(activeBookTitle = "") {
-    if (activeBookTitle) {
-      subtitleLine.textContent = activeBookTitle;
-      return;
-    }
+  function updateSubtitle() {
     const names = resolvePath(selectedPath).map(n => n.name);
     subtitleLine.textContent = ["المقررات الدراسية", ...names].join(" - ");
   }
@@ -416,8 +407,7 @@
     try { localStorage.setItem("library-view", view); } catch (e) {}
   }
 
-  // Resolves relative "./assets/..." paths inside the book's HTML so jQuery,
-  // InDesign CSS/JS, and media load immediately from the private repo on first open.
+  // Hydrates relative InDesign assets (CSS, JS, images, audio/video) from the private repo
   async function hydrateBookHtml(rawHtml, basePath) {
     const parser = new DOMParser();
     const doc = parser.parseFromString(rawHtml, "text/html");
@@ -428,7 +418,6 @@
     const resolveRepoPath = (rel) =>
       basePath + rel.trim().replace(/^\.\//, "");
 
-    // 1. Inline stylesheets (and rewrite url(...) inside CSS)
     const links = [...doc.querySelectorAll('link[rel="stylesheet"][href]')];
     for (const link of links) {
       const href = link.getAttribute("href");
@@ -439,7 +428,6 @@
         const res = await fetchFromLibrary(cssRepoPath);
         let cssText = await res.text();
 
-        // Replace relative url(...) references inside CSS
         const urlMatches = [...cssText.matchAll(/url\((['"]?)([^'")]+)\1\)/g)];
         for (const m of urlMatches) {
           const assetRel = m[2];
@@ -457,7 +445,6 @@
       } catch (_) {}
     }
 
-    // 2. Hydrate local scripts in exact execution order via blob URLs
     const scripts = [...doc.querySelectorAll("script[src]")];
     for (const script of scripts) {
       const src = script.getAttribute("src");
@@ -468,7 +455,6 @@
       } catch (_) {}
     }
 
-    // 3. Hydrate images, audio, and video sources
     const mediaEls = [...doc.querySelectorAll("[src]")].filter(el => el.tagName !== "SCRIPT");
     for (const el of mediaEls) {
       const src = el.getAttribute("src");
@@ -479,7 +465,6 @@
       } catch (_) {}
     }
 
-    // 4. Fix InDesign's nested load/pageshow race condition so onLoad() always runs on first open
     const fixScript = doc.createElement("script");
     fixScript.textContent = `
       (function() {
@@ -507,42 +492,51 @@
     return "<!DOCTYPE html>\n" + doc.documentElement.outerHTML;
   }
 
-  async function openBook(book) {
-    // Make <main> and <iframe> visible BEFORE loading so layout dimensions are non-zero
-    mainContainer.classList.add("is-reading");
-    viewToggle.style.display = "none";
-    btnBackShelf.style.display = "inline-block";
-    updateSubtitle(book.title);
-
-    viewerFrame.srcdoc = `<p style="font-family:sans-serif;padding:24px;direction:rtl;">...جاري تحميل المقرر وتجهيز المحتوى التفاعلي</p>`;
+  // ---- History-driven Full-Screen Course Navigation ----
+  async function renderCourseScreen(book) {
+    document.body.classList.add("reading-mode");
+    document.title = `${book.title} - جامعة القدس المفتوحة`;
+    courseFrame.srcdoc = `<p style="font-family:sans-serif;padding:24px;direction:rtl;">...جاري تحميل المقرر وتجهيز المحتوى التفاعلي</p>`;
 
     try {
-      const bookHtmlFile = book.file || "index.html";
-      const res = await fetchFromLibrary(book.path + bookHtmlFile);
+      const res = await fetchFromLibrary(book.path + book.file);
       const rawHtml = await res.text();
       const hydratedHtml = await hydrateBookHtml(rawHtml, book.path);
-      viewerFrame.srcdoc = hydratedHtml;
+      courseFrame.srcdoc = hydratedHtml;
     } catch (e) {
       if (e.message === "no-token" || e.message === "auth-failed") {
-        closeBook();
+        restoreLibraryScreen();
         showTokenGate(e.message === "auth-failed" ? "الرمز غير صالح أو انتهت صلاحيته. يرجى إدخاله مجدداً." : "");
       } else {
-        viewerFrame.srcdoc = `<p style="font-family:sans-serif;padding:24px;direction:rtl;">تعذّر تحميل الكتاب.</p>`;
+        courseFrame.srcdoc = `<p style="font-family:sans-serif;padding:24px;direction:rtl;">تعذّر تحميل الكتاب.</p>`;
       }
     }
   }
 
-  function closeBook() {
-    mainContainer.classList.remove("is-reading");
-    viewerFrame.srcdoc = "";
-    btnBackShelf.style.display = "none";
-    viewToggle.style.display = "flex";
-    updateSubtitle();
+  function restoreLibraryScreen() {
+    document.body.classList.remove("reading-mode");
+    document.title = DEFAULT_TITLE;
+    courseFrame.srcdoc = "";
   }
 
-  btnBackShelf.addEventListener("click", closeBook);
-  document.getElementById("brand-home").addEventListener("click", () => {
-    if (mainContainer.classList.contains("is-reading")) closeBook();
+  function openBook(book) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("book", book.id);
+    history.pushState({ bookId: book.id }, book.title, url);
+    renderCourseScreen(book);
+  }
+
+  // Handle browser/device Back & Forward buttons
+  window.addEventListener("popstate", (e) => {
+    const bookId = (e.state && e.state.bookId) || new URLSearchParams(window.location.search).get("book");
+    if (bookId) {
+      const book = books.find(b => b.id === bookId);
+      if (book) {
+        renderCourseScreen(book);
+        return;
+      }
+    }
+    restoreLibraryScreen();
   });
 
   shelf.addEventListener("click", (e) => {
@@ -605,7 +599,6 @@
       } else {
         selectedPath = draftPath.slice();
         try { localStorage.setItem("library-section-path", JSON.stringify(selectedPath)); } catch (e2) {}
-        if (mainContainer.classList.contains("is-reading")) closeBook();
         applySelection();
         collegeSheet.close();
       }
@@ -635,6 +628,19 @@
     } catch (e) {}
 
     applySelection();
+
+    // Check if URL opened directly to a course (?book=...)
+    const initialBookId = new URLSearchParams(window.location.search).get("book");
+    if (initialBookId) {
+      const targetBook = books.find(b => b.id === initialBookId);
+      if (targetBook) {
+        history.replaceState({ bookId: targetBook.id }, targetBook.title, window.location.href);
+        renderCourseScreen(targetBook);
+        return;
+      }
+    } else {
+      history.replaceState({ bookId: null }, DEFAULT_TITLE, window.location.href);
+    }
 
     if (selectedPath.length === 0) openCollegeSelect(true);
   }
