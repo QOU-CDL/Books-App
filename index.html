@@ -150,21 +150,41 @@
   }
   .token-error { color: #c0392b; font-size: 13px; min-height: 18px; margin: 0 0 10px; }
 
-  #book-viewer {
-    position: fixed; inset: 0; z-index: 900; background: var(--bg);
-    display: none; flex-direction: column;
+  #book-viewer-frame {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    display: none;
+    border: none;
+    width: 100%;
+    height: 100%;
     padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: #fff;
   }
-  .viewer-bar {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--surface);
+  #btn-close-book {
+    position: fixed;
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    left: 12px;
+    z-index: 901;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 13px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+    background: rgba(32, 27, 19, 0.78);
+    color: #faf6ee;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    backdrop-filter: blur(4px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
   }
-  .viewer-bar span { font-family: "Amiri", serif; font-size: 15px; font-weight: 700; }
-  .viewer-bar button {
-    border: 1px solid var(--border); background: var(--bg); color: var(--ink);
-    border-radius: 8px; padding: 7px 12px; font-family: inherit; font-size: 13px; cursor: pointer;
+  #btn-close-book:hover, #btn-close-book:focus-visible {
+    background: rgba(32, 27, 19, 0.92);
   }
-  #book-viewer-frame { flex: 1; border: none; width: 100%; background: #fff; }
 </style>
 </head>
 <body>
@@ -193,13 +213,8 @@
   </div>
 </div>
 
-<div id="book-viewer">
-  <div class="viewer-bar">
-    <span id="book-viewer-title"></span>
-    <button id="book-viewer-close">✕ إغلاق</button>
-  </div>
-  <iframe id="book-viewer-frame" title="عرض الكتاب"></iframe>
-</div>
+<button id="btn-close-book" aria-label="إغلاق الكتاب">✕ إغلاق</button>
+<iframe id="book-viewer-frame" title="عرض الكتاب"></iframe>
 
 <header>
   <div class="header-row">
@@ -244,22 +259,16 @@
   const collegeSheetBody = document.getElementById("college-sheet-body");
   const subtitleLine = document.getElementById("subtitle-line");
 
-  // Library is a private repo now, so every single file — manifest.json,
-  // every cover, every book — is fetched through GitHub's authenticated
-  // Contents API, never a plain public URL. sections.json stays local;
-  // it's this app's own config, not Library content.
   const GH_OWNER = "qou-cdl";
   const GH_REPO = "Library";
   const TOKEN_KEY = "gh_library_token";
 
-  const coverUrlCache = new Map(); // relPath -> blob: URL, so we don't re-fetch a cover every render()
+  const coverUrlCache = new Map();
 
   function getToken() { return localStorage.getItem(TOKEN_KEY); }
   function setToken(t) { localStorage.setItem(TOKEN_KEY, t); }
   function clearToken() { localStorage.removeItem(TOKEN_KEY); }
 
-  // Fetches one exact file from Library by its path (relative to repo root).
-  // Returns the raw Response — caller decides .json() / .blob() / .text().
   async function fetchFromLibrary(relPath) {
     const token = getToken();
     if (!token) throw new Error("no-token");
@@ -288,7 +297,7 @@
       coverUrlCache.set(relPath, url);
       return url;
     } catch (e) {
-      return ""; // broken image is an acceptable fallback; token errors are handled where they're thrown
+      return "";
     }
   }
 
@@ -301,7 +310,7 @@
   async function loadData() {
     shelf.innerHTML = `<p class="state-msg">...جاري تحميل المكتبة</p>`;
     try {
-      const sectionsRes = await fetch("sections.json"); // same-origin: this app's own file
+      const sectionsRes = await fetch("sections.json");
       if (!sectionsRes.ok) throw new Error("fetch failed");
       SECTIONS = await sectionsRes.json();
 
@@ -310,7 +319,7 @@
       books = manifest.books.map(b => ({
         id: b.id,
         title: b.title,
-        path: b.path, // relative to Library's repo root — used to build further API paths
+        path: b.path,
         section_path: b.section_path,
         cover_image: b.cover_image,
       }));
@@ -364,9 +373,6 @@
   let offlineSet = getOfflineSet();
 
   function loadCoversInto(container) {
-    // Covers need an authenticated fetch each, so they can't be set as a
-    // plain src= string — paint the shelf first, then fill covers in as
-    // each one resolves.
     container.querySelectorAll("img[data-book-id]").forEach(async (img) => {
       const book = books.find(b => b.id === img.dataset.bookId);
       if (!book) return;
@@ -413,26 +419,27 @@
     try { localStorage.setItem("library-view", view); } catch (e) {}
   }
 
-  // Per-book "offline download" paused for now: it relied on the service
-  // worker fetching content with no auth header, which can't work against a
-  // private repo. Needs a real decision on whether an internal staff tool
-  // still wants offline caching before rebuilding it against the token flow.
-
-  const viewer = document.getElementById("book-viewer");
+  // ---- Book viewer (direct body overlay, zero changes to <main> or <header>) ----
   const viewerFrame = document.getElementById("book-viewer-frame");
-  const viewerTitle = document.getElementById("book-viewer-title");
+  const btnCloseBook = document.getElementById("btn-close-book");
+
+  function closeBook() {
+    viewerFrame.style.display = "none";
+    btnCloseBook.style.display = "none";
+    viewerFrame.srcdoc = "";
+  }
 
   async function openBook(book) {
-    viewerTitle.textContent = book.title;
     viewerFrame.srcdoc = `<p style="font-family:sans-serif;padding:20px;">...جاري التحميل</p>`;
-    viewer.style.display = "flex";
+    viewerFrame.style.display = "block";
+    btnCloseBook.style.display = "flex";
     try {
       const res = await fetchFromLibrary(book.path + "index.html");
       const html = await res.text();
       viewerFrame.srcdoc = html;
     } catch (e) {
       if (e.message === "no-token" || e.message === "auth-failed") {
-        viewer.style.display = "none";
+        closeBook();
         showTokenGate(e.message === "auth-failed" ? "الرمز غير صالح أو انتهت صلاحيته. يرجى إدخاله مجدداً." : "");
       } else {
         viewerFrame.srcdoc = `<p style="font-family:sans-serif;padding:20px;">تعذّر تحميل الكتاب.</p>`;
@@ -440,10 +447,7 @@
     }
   }
 
-  document.getElementById("book-viewer-close").addEventListener("click", () => {
-    viewer.style.display = "none";
-    viewerFrame.srcdoc = "";
-  });
+  btnCloseBook.addEventListener("click", closeBook);
 
   shelf.addEventListener("click", (e) => {
     const card = e.target.closest(".book");
@@ -555,20 +559,13 @@
     if (!value) { tokenError.textContent = "الرجاء إدخال الرمز."; return; }
     setToken(value);
     tokenGate.style.display = "none";
-    await loadData(); // re-attempt; loadData() re-shows this gate itself if the token turns out invalid
+    await loadData();
   });
   tokenInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") document.getElementById("token-submit-btn").click();
   });
 
   // ---- Install gate ----
-  // Blocks the whole app until the page is actually running as the installed
-  // app (display-mode: standalone / navigator.standalone on iOS). This can't
-  // be faked by just clicking through a prompt — the student has to close the
-  // browser tab and open the real installed icon to ever get past it.
-  //
-  // Click tracking here is LOCAL to this device only (localStorage) — there
-  // is no backend in this project to collect it centrally across students.
   function isStandalone() {
     return window.matchMedia("(display-mode: standalone)").matches ||
            window.navigator.standalone === true;
@@ -579,7 +576,7 @@
       const key = "install_gate_events";
       const log = JSON.parse(localStorage.getItem(key) || "[]");
       log.push({ event: name, at: new Date().toISOString() });
-      localStorage.setItem(key, JSON.stringify(log.slice(-50))); // keep last 50
+      localStorage.setItem(key, JSON.stringify(log.slice(-50)));
     } catch (e) {}
   }
 
@@ -622,7 +619,7 @@
     if (deferredPrompt) {
       deferredPrompt.prompt();
       const choice = await deferredPrompt.userChoice;
-      trackGateEvent("prompt_outcome_" + choice.outcome); // "accepted" or "dismissed"
+      trackGateEvent("prompt_outcome_" + choice.outcome);
       deferredPrompt = null;
       if (choice.outcome !== "accepted") showManualSteps();
       return;
@@ -634,13 +631,9 @@
     gate.style.display = "none";
     loadData();
   } else {
-    // Still load data in the background is unnecessary here — nothing
-    // renders behind the gate, so we simply wait for the real install.
     trackGateEvent("gate_shown");
   }
 
-  // If the student installs and we detect standalone mode on a later check
-  // (some browsers update matchMedia without a full reload), re-evaluate.
   window.matchMedia("(display-mode: standalone)").addEventListener("change", (e) => {
     if (e.matches) { gate.style.display = "none"; loadData(); }
   });
