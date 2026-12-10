@@ -28,6 +28,8 @@
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body {
+    display: flex;
+    flex-direction: column;
     background: var(--bg); color: var(--ink);
     font-family: "Tajawal", "Segoe UI", system-ui, sans-serif;
     padding-top: env(safe-area-inset-top, 0px);
@@ -38,15 +40,15 @@
     height: env(safe-area-inset-top, 0px); background: var(--bg); z-index: 10;
   }
   header {
-    position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+    position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
     background: var(--bg); border-bottom: 1px solid var(--border);
-    padding: 16px 20px 12px;
+    padding: 16px 20px 12px; flex-shrink: 0;
   }
   .header-row {
     display: flex; align-items: center; justify-content: space-between;
     gap: 10px; max-width: 960px; margin: 0 auto; flex-wrap: wrap;
   }
-  .brand-row { display: flex; align-items: center; gap: 12px; }
+  .brand-row { display: flex; align-items: center; gap: 12px; cursor: pointer; }
   .brand-logo { width: 48px; height: 48px; flex-shrink: 0; object-fit: contain; }
   .brand-text h1 { font-family: "Amiri", serif; font-size: 16px; margin: 0; font-weight: 700; line-height: 1.4; }
   .brand-text .college-subtitle {
@@ -58,6 +60,11 @@
     text-decoration: underline; font-family: inherit; display: inline-block;
   }
   .header-actions { display: flex; align-items: center; gap: 8px; }
+  .back-to-shelf-btn {
+    display: none; border: 1px solid var(--border); background: var(--surface);
+    color: var(--ink); border-radius: 10px; padding: 8px 13px;
+    font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+  }
   .view-toggle { display: flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
   .view-toggle button {
     border: none; background: var(--surface); color: var(--muted);
@@ -66,7 +73,36 @@
   }
   .view-toggle button + button { border-right: 1px solid var(--border); }
   .view-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--chip-text); }
-  main { max-width: 960px; margin: 0 auto; padding: 18px 20px 48px; }
+
+  /* <main> acts as the positioning anchor for both the shelf and the course iframe */
+  main {
+    position: relative;
+    flex: 1;
+    width: 100%;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 18px 20px 48px;
+  }
+  main.is-reading {
+    max-width: 100%;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  #book-viewer-frame {
+    display: none;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: none;
+    z-index: 10;
+    background: #fff;
+  }
+  main.is-reading #book-viewer-frame {
+    display: block;
+  }
+
   .count { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
   .state-msg { color: var(--muted); font-size: 14px; padding: 40px 0; text-align: center; }
 
@@ -79,12 +115,6 @@
     transition: transform .15s ease; background: var(--border);
   }
   #shelf.grid .book:hover img, #shelf.grid .book:focus-visible img { transform: translateY(-3px); }
-  .offline-btn {
-    position: absolute; top: 6px; left: 6px; width: 26px; height: 26px; border-radius: 7px;
-    border: none; background: rgba(32,27,19,.55); color: #faf6ee; font-size: 13px;
-    display: flex; align-items: center; justify-content: center; cursor: pointer; backdrop-filter: blur(2px);
-  }
-  .offline-btn[data-saved="true"] { background: var(--ok); }
   #shelf.grid .meta { margin-top: 8px; }
   #shelf.grid .meta .id { font-size: 11.5px; color: var(--muted); }
   #shelf.grid .meta .title { font-size: 13.5px; margin-top: 2px; line-height: 1.3; }
@@ -98,11 +128,6 @@
   #shelf.list img { width: 38px; height: 50px; border-radius: 5px; flex-shrink: 0; object-fit: cover; background: var(--border); }
   #shelf.list .meta .id { font-size: 11.5px; color: var(--muted); }
   #shelf.list .meta .title { font-family: "Amiri", serif; font-size: 15px; font-weight: 700; margin-top: 1px; }
-  #shelf.list .list-offline {
-    margin-right: auto; width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border);
-    background: var(--bg); font-size: 13px; display: flex; align-items: center; justify-content: center;
-  }
-  #shelf.list .list-offline[data-saved="true"] { background: var(--ok); color: #fff; border-color: var(--ok); }
 
   dialog { border: none; border-radius: 14px 14px 0 0; padding: 0; width: 100%; max-width: 480px; margin: auto auto 0; background: var(--surface); color: var(--ink); max-height: 85vh; }
   dialog::backdrop { background: rgba(0,0,0,.4); }
@@ -118,7 +143,7 @@
   .college-option:hover, .college-option:focus-visible { border-color: var(--accent); }
   .back-link { background: none; border: none; color: var(--accent); font-family: inherit; font-size: 13px; cursor: pointer; padding: 0; margin-bottom: 4px; }
 
-  /* Install gate — full-screen, blocks everything until standalone (installed) mode */
+  /* Install gate */
   #install-gate {
     position: fixed; inset: 0; z-index: 1000; background: var(--bg);
     display: flex; align-items: center; justify-content: center; padding: 24px;
@@ -149,42 +174,6 @@
     text-align: center; direction: ltr; margin-bottom: 8px;
   }
   .token-error { color: #c0392b; font-size: 13px; min-height: 18px; margin: 0 0 10px; }
-
-  #book-viewer-frame {
-    position: fixed;
-    inset: 0;
-    z-index: 900;
-    display: none;
-    border: none;
-    width: 100%;
-    height: 100%;
-    padding-top: env(safe-area-inset-top, 0px);
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-    background: #fff;
-  }
-  #btn-close-book {
-    position: fixed;
-    top: calc(12px + env(safe-area-inset-top, 0px));
-    left: 12px;
-    z-index: 901;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    padding: 8px 13px;
-    border: 1px solid rgba(255, 255, 255, 0.25);
-    border-radius: 10px;
-    background: rgba(32, 27, 19, 0.78);
-    color: #faf6ee;
-    font-family: inherit;
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
-    backdrop-filter: blur(4px);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-  }
-  #btn-close-book:hover, #btn-close-book:focus-visible {
-    background: rgba(32, 27, 19, 0.92);
-  }
 </style>
 </head>
 <body>
@@ -213,13 +202,10 @@
   </div>
 </div>
 
-<button id="btn-close-book" aria-label="إغلاق الكتاب">✕ إغلاق</button>
-<iframe id="book-viewer-frame" title="عرض الكتاب"></iframe>
-
 <header>
   <div class="header-row">
     <div class="brand">
-      <div class="brand-row">
+      <div class="brand-row" id="brand-home" title="العودة إلى المكتبة">
         <img class="brand-logo" src="university-logo.png" alt="شعار جامعة القدس المفتوحة" />
         <div class="brand-text">
           <h1>جامعة القدس المفتوحة</h1>
@@ -229,7 +215,8 @@
       <button id="btn-change-college" class="change-college-link">تغيير الاختيار</button>
     </div>
     <div class="header-actions">
-      <div class="view-toggle" role="group" aria-label="طريقة العرض">
+      <button id="btn-back-shelf" class="back-to-shelf-btn">✕ إغلاق المقرر</button>
+      <div class="view-toggle" id="view-toggle" role="group" aria-label="طريقة العرض">
         <button id="btn-grid" aria-pressed="true" aria-label="عرض شبكة" title="عرض شبكة">▦</button>
         <button id="btn-list" aria-pressed="false" aria-label="عرض قائمة" title="عرض قائمة">☰</button>
       </div>
@@ -237,9 +224,10 @@
   </div>
 </header>
 
-<main>
+<main id="main-container">
   <p class="count" id="count"></p>
   <div id="shelf" class="grid"></div>
+  <iframe id="book-viewer-frame" title="عرض الكتاب"></iframe>
 </main>
 
 <dialog id="college-sheet">
@@ -251,19 +239,24 @@
     navigator.serviceWorker.register("service-worker.js").catch(() => {});
   }
 
+  const mainContainer = document.getElementById("main-container");
   const shelf = document.getElementById("shelf");
   const countEl = document.getElementById("count");
   const btnGrid = document.getElementById("btn-grid");
   const btnList = document.getElementById("btn-list");
+  const viewToggle = document.getElementById("view-toggle");
+  const btnBackShelf = document.getElementById("btn-back-shelf");
   const collegeSheet = document.getElementById("college-sheet");
   const collegeSheetBody = document.getElementById("college-sheet-body");
   const subtitleLine = document.getElementById("subtitle-line");
+  const viewerFrame = document.getElementById("book-viewer-frame");
 
   const GH_OWNER = "qou-cdl";
   const GH_REPO = "Library";
   const TOKEN_KEY = "gh_library_token";
 
   const coverUrlCache = new Map();
+  const assetBlobCache = new Map();
 
   function getToken() { return localStorage.getItem(TOKEN_KEY); }
   function setToken(t) { localStorage.setItem(TOKEN_KEY, t); }
@@ -272,7 +265,8 @@
   async function fetchFromLibrary(relPath) {
     const token = getToken();
     if (!token) throw new Error("no-token");
-    const url = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/contents/${relPath}`;
+    const cleanPath = relPath.replace(/^\/+/, "");
+    const url = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/contents/${cleanPath}`;
     const res = await fetch(url, {
       headers: {
         "Authorization": `Bearer ${token}`,
@@ -285,6 +279,16 @@
     }
     if (!res.ok) throw new Error("fetch-failed:" + res.status);
     return res;
+  }
+
+  async function getAssetBlobUrl(repoRelPath, mimeType) {
+    if (assetBlobCache.has(repoRelPath)) return assetBlobCache.get(repoRelPath);
+    const res = await fetchFromLibrary(repoRelPath);
+    const rawBlob = await res.blob();
+    const typedBlob = mimeType ? new Blob([rawBlob], { type: mimeType }) : rawBlob;
+    const url = URL.createObjectURL(typedBlob);
+    assetBlobCache.set(repoRelPath, url);
+    return url;
   }
 
   async function getCoverUrl(book) {
@@ -333,8 +337,6 @@
     }
   }
 
-  function findCollege(slug) { return SECTIONS.find(c => c.slug === slug); }
-
   function resolvePath(slugPath) {
     let level = SECTIONS;
     const resolved = [];
@@ -358,19 +360,14 @@
     });
   }
 
-  function updateSubtitle() {
+  function updateSubtitle(activeBookTitle = "") {
+    if (activeBookTitle) {
+      subtitleLine.textContent = activeBookTitle;
+      return;
+    }
     const names = resolvePath(selectedPath).map(n => n.name);
     subtitleLine.textContent = ["المقررات الدراسية", ...names].join(" - ");
   }
-
-  function getOfflineSet() {
-    try { return new Set(JSON.parse(localStorage.getItem("library-offline") || "[]")); }
-    catch (e) { return new Set(); }
-  }
-  function saveOfflineSet(set) {
-    try { localStorage.setItem("library-offline", JSON.stringify([...set])); } catch (e) {}
-  }
-  let offlineSet = getOfflineSet();
 
   function loadCoversInto(container) {
     container.querySelectorAll("img[data-book-id]").forEach(async (img) => {
@@ -419,35 +416,134 @@
     try { localStorage.setItem("library-view", view); } catch (e) {}
   }
 
-  // ---- Book viewer (direct body overlay, zero changes to <main> or <header>) ----
-  const viewerFrame = document.getElementById("book-viewer-frame");
-  const btnCloseBook = document.getElementById("btn-close-book");
+  // Resolves relative "./assets/..." paths inside the book's HTML so jQuery,
+  // InDesign CSS/JS, and media load immediately from the private repo on first open.
+  async function hydrateBookHtml(rawHtml, basePath) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(rawHtml, "text/html");
 
-  function closeBook() {
-    viewerFrame.style.display = "none";
-    btnCloseBook.style.display = "none";
-    viewerFrame.srcdoc = "";
+    const isRelative = (url) =>
+      url && !/^(https?:|data:|blob:|mailto:|tel:|#)/i.test(url.trim());
+
+    const resolveRepoPath = (rel) =>
+      basePath + rel.trim().replace(/^\.\//, "");
+
+    // 1. Inline stylesheets (and rewrite url(...) inside CSS)
+    const links = [...doc.querySelectorAll('link[rel="stylesheet"][href]')];
+    for (const link of links) {
+      const href = link.getAttribute("href");
+      if (!isRelative(href)) continue;
+      try {
+        const cssRepoPath = resolveRepoPath(href);
+        const cssDir = cssRepoPath.substring(0, cssRepoPath.lastIndexOf("/") + 1);
+        const res = await fetchFromLibrary(cssRepoPath);
+        let cssText = await res.text();
+
+        // Replace relative url(...) references inside CSS
+        const urlMatches = [...cssText.matchAll(/url\((['"]?)([^'")]+)\1\)/g)];
+        for (const m of urlMatches) {
+          const assetRel = m[2];
+          if (!isRelative(assetRel)) continue;
+          try {
+            const normalized = new URL(assetRel, "https://local/" + cssDir).pathname.slice(1);
+            const blobUrl = await getAssetBlobUrl(normalized);
+            cssText = cssText.replace(m[0], `url("${blobUrl}")`);
+          } catch (_) {}
+        }
+
+        const styleEl = doc.createElement("style");
+        styleEl.textContent = cssText;
+        link.replaceWith(styleEl);
+      } catch (_) {}
+    }
+
+    // 2. Hydrate local scripts in exact execution order via blob URLs
+    const scripts = [...doc.querySelectorAll("script[src]")];
+    for (const script of scripts) {
+      const src = script.getAttribute("src");
+      if (!isRelative(src)) continue;
+      try {
+        const blobUrl = await getAssetBlobUrl(resolveRepoPath(src), "application/javascript");
+        script.setAttribute("src", blobUrl);
+      } catch (_) {}
+    }
+
+    // 3. Hydrate images, audio, and video sources
+    const mediaEls = [...doc.querySelectorAll("[src]")].filter(el => el.tagName !== "SCRIPT");
+    for (const el of mediaEls) {
+      const src = el.getAttribute("src");
+      if (!isRelative(src)) continue;
+      try {
+        const blobUrl = await getAssetBlobUrl(resolveRepoPath(src));
+        el.setAttribute("src", blobUrl);
+      } catch (_) {}
+    }
+
+    // 4. Fix InDesign's nested load/pageshow race condition so onLoad() always runs on first open
+    const fixScript = doc.createElement("script");
+    fixScript.textContent = `
+      (function() {
+        var booted = false;
+        function bootBook() {
+          if (booted) return;
+          booted = true;
+          if (typeof onLoad === "function") {
+            try { onLoad(); } catch (e) {}
+          }
+          document.querySelectorAll(".page").forEach(function(p) {
+            p.style.visibility = "visible";
+          });
+        }
+        if (document.readyState === "complete") {
+          bootBook();
+        } else {
+          window.addEventListener("load", bootBook);
+          window.addEventListener("pageshow", bootBook);
+        }
+      })();
+    `;
+    doc.body.appendChild(fixScript);
+
+    return "<!DOCTYPE html>\n" + doc.documentElement.outerHTML;
   }
 
   async function openBook(book) {
-    viewerFrame.srcdoc = `<p style="font-family:sans-serif;padding:20px;">...جاري التحميل</p>`;
-    viewerFrame.style.display = "block";
-    btnCloseBook.style.display = "flex";
+    // Make <main> and <iframe> visible BEFORE loading so layout dimensions are non-zero
+    mainContainer.classList.add("is-reading");
+    viewToggle.style.display = "none";
+    btnBackShelf.style.display = "inline-block";
+    updateSubtitle(book.title);
+
+    viewerFrame.srcdoc = `<p style="font-family:sans-serif;padding:24px;direction:rtl;">...جاري تحميل المقرر وتجهيز المحتوى التفاعلي</p>`;
+
     try {
-      const res = await fetchFromLibrary(book.path + "index.html");
-      const html = await res.text();
-      viewerFrame.srcdoc = html;
+      const bookHtmlFile = book.file || "index.html";
+      const res = await fetchFromLibrary(book.path + bookHtmlFile);
+      const rawHtml = await res.text();
+      const hydratedHtml = await hydrateBookHtml(rawHtml, book.path);
+      viewerFrame.srcdoc = hydratedHtml;
     } catch (e) {
       if (e.message === "no-token" || e.message === "auth-failed") {
         closeBook();
         showTokenGate(e.message === "auth-failed" ? "الرمز غير صالح أو انتهت صلاحيته. يرجى إدخاله مجدداً." : "");
       } else {
-        viewerFrame.srcdoc = `<p style="font-family:sans-serif;padding:20px;">تعذّر تحميل الكتاب.</p>`;
+        viewerFrame.srcdoc = `<p style="font-family:sans-serif;padding:24px;direction:rtl;">تعذّر تحميل الكتاب.</p>`;
       }
     }
   }
 
-  btnCloseBook.addEventListener("click", closeBook);
+  function closeBook() {
+    mainContainer.classList.remove("is-reading");
+    viewerFrame.srcdoc = "";
+    btnBackShelf.style.display = "none";
+    viewToggle.style.display = "flex";
+    updateSubtitle();
+  }
+
+  btnBackShelf.addEventListener("click", closeBook);
+  document.getElementById("brand-home").addEventListener("click", () => {
+    if (mainContainer.classList.contains("is-reading")) closeBook();
+  });
 
   shelf.addEventListener("click", (e) => {
     const card = e.target.closest(".book");
@@ -509,6 +605,7 @@
       } else {
         selectedPath = draftPath.slice();
         try { localStorage.setItem("library-section-path", JSON.stringify(selectedPath)); } catch (e2) {}
+        if (mainContainer.classList.contains("is-reading")) closeBook();
         applySelection();
         collegeSheet.close();
       }
