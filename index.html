@@ -616,6 +616,8 @@
   });
   document.getElementById("btn-change-college").addEventListener("click", () => openCollegeSelect(false));
 
+  let didHandleInitialRoute = false; // guards against re-opening the course every time loadData() re-runs
+
   function init() {
     try { currentView = (localStorage.getItem("library-view") === "list") ? "list" : "grid"; } catch (e) {}
 
@@ -629,20 +631,27 @@
 
     applySelection();
 
-    // Check if URL opened directly to a course (?book=...)
-    const initialBookId = new URLSearchParams(window.location.search).get("book");
-    if (initialBookId) {
-      const targetBook = books.find(b => b.id === initialBookId);
-      if (targetBook) {
-        history.replaceState({ bookId: targetBook.id }, targetBook.title, window.location.href);
-        renderCourseScreen(targetBook);
-        return;
+    // Only act on ?book= once, on the true initial page load — not on every
+    // later loadData() re-run (e.g. from the display-mode listener below),
+    // or the course silently re-opens itself every time that happens.
+    if (!didHandleInitialRoute) {
+      didHandleInitialRoute = true;
+      const initialBookId = new URLSearchParams(window.location.search).get("book");
+      if (initialBookId) {
+        const targetBook = books.find(b => b.id === initialBookId);
+        if (targetBook) {
+          history.replaceState({ bookId: targetBook.id }, targetBook.title, window.location.href);
+          renderCourseScreen(targetBook);
+          return;
+        }
+      } else {
+        history.replaceState({ bookId: null }, DEFAULT_TITLE, window.location.href);
       }
-    } else {
-      history.replaceState({ bookId: null }, DEFAULT_TITLE, window.location.href);
     }
 
-    if (selectedPath.length === 0) openCollegeSelect(true);
+    if (selectedPath.length === 0 && !document.body.classList.contains("reading-mode")) {
+      openCollegeSelect(true);
+    }
   }
 
   // ---- Token gate ----
