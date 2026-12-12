@@ -118,6 +118,37 @@
     border: none;
     display: block;
   }
+  #course-controls {
+    position: fixed;
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    right: 14px;
+    left: 14px;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none; /* only the buttons themselves are clickable, not the gaps */
+  }
+  #course-controls button {
+    pointer-events: auto;
+    border: 1px solid var(--border, #ddd2bd);
+    background: rgba(255,255,255,0.92);
+    color: #201b13;
+    border-radius: 9px;
+    padding: 7px 12px;
+    font-family: "Tajawal", sans-serif;
+    font-size: 12.5px;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0,0,0,.15);
+    backdrop-filter: blur(3px);
+    white-space: nowrap;
+  }
+  #course-controls button:hover { background: #fff; }
+  .course-controls-spacer { flex: 1; }
+  @media (max-width: 480px) {
+    #course-controls { flex-wrap: wrap; }
+    #course-controls button { font-size: 11.5px; padding: 6px 9px; }
+  }
 
   dialog { border: none; border-radius: 14px 14px 0 0; padding: 0; width: 100%; max-width: 480px; margin: auto auto 0; background: var(--surface); color: var(--ink); max-height: 85vh; }
   dialog::backdrop { background: rgba(0,0,0,.4); }
@@ -165,6 +196,7 @@
   }
   .token-error { color: #c0392b; font-size: 13px; min-height: 18px; margin: 0 0 10px; }
 </style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
 <body>
 
@@ -223,6 +255,12 @@
 
 <!-- Full-Viewport Course Stage -->
 <div id="course-stage">
+  <div id="course-controls">
+    <button id="course-back-btn" title="رجوع للمكتبة">‹ رجوع</button>
+    <span class="course-controls-spacer"></span>
+    <button id="course-download-file-btn" title="تنزيل ملف الكتاب فقط (HTML)">⬇ الملف فقط</button>
+    <button id="course-download-zip-btn" title="تنزيل الملف مع الغلاف في ملف ZIP واحد">⬇ ملف + الغلاف (ZIP)</button>
+  </div>
   <iframe id="course-frame" title="عرض المقرر"></iframe>
 </div>
 
@@ -317,6 +355,7 @@
       books = manifest.books.map(b => ({
         id: b.id,
         title: b.title,
+        course_number: b.course_number,
         path: b.path,
         file: b.file || "index.html",
         section_path: b.section_path,
@@ -493,7 +532,10 @@
   }
 
   // ---- History-driven Full-Screen Course Navigation ----
+  let currentBookId = null;
+
   async function renderCourseScreen(book) {
+    currentBookId = book.id;
     document.body.classList.add("reading-mode");
     document.title = `${book.title} - جامعة القدس المفتوحة`;
     courseFrame.srcdoc = `<p style="font-family:sans-serif;padding:24px;direction:rtl;">...جاري تحميل المقرر وتجهيز المحتوى التفاعلي</p>`;
@@ -512,6 +554,69 @@
       }
     }
   }
+
+  function triggerDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  let downloadBusy = false;
+  async function withDownloadButton(btn, fn) {
+    if (downloadBusy) return;
+    downloadBusy = true;
+    const original = btn.textContent;
+    btn.textContent = "...جارٍ التجهيز";
+    btn.disabled = true;
+    try {
+      await fn();
+    } catch (e) {
+      alert("تعذّر التنزيل. حاول مرة أخرى.");
+    } finally {
+      btn.textContent = original;
+      btn.disabled = false;
+      downloadBusy = false;
+    }
+  }
+
+  async function downloadCurrentBookFileOnly(book) {
+    const res = await fetchFromLibrary(book.path + book.file); // raw, un-hydrated — exactly what's in the repo
+    const html = await res.text();
+    triggerDownload(new Blob([html], { type: "text/html" }), book.file);
+  }
+
+  async function downloadCurrentBookZip(book) {
+    const [htmlRes, coverUrl] = await Promise.all([
+      fetchFromLibrary(book.path + book.file),
+      getCoverUrl(book),
+    ]);
+    const html = await htmlRes.text();
+    const coverBlob = coverUrl ? await (await fetch(coverUrl)).blob() : null;
+
+    const zip = new JSZip();
+    zip.file(book.file, html);
+    if (coverBlob) zip.file(book.cover_image, coverBlob);
+
+    const zipBlob = await zip.generateAsync({ type: "blob" });
+    triggerDownload(zipBlob, `${book.course_number}.zip`);
+  }
+
+  document.getElementById("course-back-btn").addEventListener("click", () => history.back());
+
+  document.getElementById("course-download-file-btn").addEventListener("click", (e) => {
+    const book = books.find(b => b.id === currentBookId);
+    if (book) withDownloadButton(e.currentTarget, () => downloadCurrentBookFileOnly(book));
+  });
+
+  document.getElementById("course-download-zip-btn").addEventListener("click", (e) => {
+    const book = books.find(b => b.id === currentBookId);
+    if (book) withDownloadButton(e.currentTarget, () => downloadCurrentBookZip(book));
+  });
 
   function restoreLibraryScreen() {
     document.body.classList.remove("reading-mode");
