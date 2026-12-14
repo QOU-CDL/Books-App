@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>إضافة كتاب - جامعة القدس المفتوحة</title>
+<meta name="theme-color" content="#9c7a3c">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  :root {
+    --bg: #f3ede1; --surface: #ffffff; --ink: #201b13; --muted: #6b5f4a;
+    --border: #ddd2bd; --accent: #9c7a3c; --chip-text: #faf6ee; --ok: #3f7a52; --err: #a33a2f;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #171310; --surface: #231d17; --ink: #f1e9da; --muted: #b7a98e;
+      --border: #3a3226; --accent: #d4ac6e; --ok: #6fb384; --err: #e5897a; color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font-family: "Tajawal", "Segoe UI", system-ui, sans-serif;
+    padding: 20px; padding-top: calc(20px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+  .wrap { max-width: 620px; margin: 0 auto; }
+  .back-link { color: var(--accent); font-size: 13px; text-decoration: none; }
+  h1 { font-family: "Amiri", serif; font-size: 22px; margin: 14px 0 4px; }
+  p.lead { color: var(--muted); font-size: 13.5px; margin: 0 0 20px; }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    padding: 22px; margin-bottom: 16px;
+  }
+  .state-msg { color: var(--muted); font-size: 14px; text-align: center; padding: 30px 0; }
+  .state-msg.err { color: var(--err); }
+
+  label { display: block; font-size: 13px; color: var(--muted); margin: 16px 0 6px; }
+  label:first-child { margin-top: 0; }
+  input[type="text"], select {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--bg); color: var(--ink); font-family: inherit; font-size: 14px;
+  }
+  input[readonly] { color: var(--muted); }
+  .dropzone {
+    border: 2px dashed var(--border); border-radius: 10px; padding: 24px; text-align: center;
+    cursor: pointer; font-size: 13.5px; color: var(--muted); transition: border-color .15s;
+  }
+  .dropzone.drag { border-color: var(--accent); color: var(--accent); }
+  .dropzone input { display: none; }
+  .file-chip { font-size: 13px; color: var(--ink); margin-top: 8px; word-break: break-all; }
+
+  .specialty-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+  .specialty-list label {
+    display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13.5px; color: var(--ink);
+    font-weight: 400; cursor: pointer;
+  }
+  .specialty-list input { width: auto; }
+
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .field-error { font-size: 12.5px; color: var(--err); margin-top: 6px; display: none; }
+  .field-error.show { display: block; }
+
+  button.primary {
+    width: 100%; margin-top: 22px; padding: 13px; border: none; border-radius: 10px;
+    background: var(--accent); color: var(--chip-text); font-family: inherit;
+    font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  button.primary:disabled { opacity: .5; cursor: not-allowed; }
+
+  .progress-log { font-size: 12.5px; color: var(--muted); margin-top: 14px; line-height: 1.9; }
+  .progress-log .done { color: var(--ok); }
+  .progress-log .fail { color: var(--err); }
+  .result-box { text-align: center; padding: 10px 0; }
+  .result-box a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back-link" href="index.html">‹ رجوع إلى المكتبة</a>
+  <h1>إضافة كتاب جديد</h1>
+  <p class="lead">ارفع ملف ZIP يحتوي على صفحة الكتاب الرئيسية وصورة الغلاف (واختيارياً ملفات PDF/Docx إضافية)، ثم حدّد الكلية والتخصصات.</p>
+
+  <div id="gate-msg" class="card"><p class="state-msg">...جارٍ التحقق من صلاحيات الرمز</p></div>
+
+  <form id="upload-form" class="card" style="display:none;">
+
+    <label>ملف الكتاب (ZIP فقط)</label>
+    <div class="dropzone" id="dropzone">
+      اسحب ملف ZIP هنا أو اضغط للاختيار
+      <input type="file" id="zip-input" accept=".zip">
+    </div>
+    <div class="file-chip" id="file-chip"></div>
+    <p class="field-error" id="zip-error"></p>
+
+    <label>رقم المقرر (يُستخرج تلقائياً من اسم ملف HTML)</label>
+    <input type="text" id="course-id" readonly placeholder="سيظهر بعد رفع الملف">
+    <p class="field-error" id="course-id-error"></p>
+
+    <label>عنوان الكتاب (يُستخرج تلقائياً، يمكن تعديله)</label>
+    <input type="text" id="course-title" placeholder="سيظهر بعد رفع الملف">
+
+    <label>الكلية</label>
+    <select id="college-select">
+      <option value="">اختر الكلية</option>
+    </select>
+
+    <label>التخصصات المشتركة مع هذا الكتاب</label>
+    <div class="specialty-list" id="specialty-list">
+      <p class="hint">اختر الكلية أولاً</p>
+    </div>
+    <p class="field-error" id="specialty-error"></p>
+
+    <button type="submit" class="primary" id="submit-btn" disabled>رفع الكتاب</button>
+    <div class="progress-log" id="progress-log"></div>
+  </form>
+
+  <div id="result-card" class="card" style="display:none;">
+    <div class="result-box" id="result-box"></div>
+  </div>
+</div>
+
+<script>
+  const GH_OWNER = "qou-cdl";
+  const GH_REPO = "Library";
+  const TOKEN_KEY = "gh_library_token";
+
+  function getToken() { return localStorage.getItem(TOKEN_KEY); }
+  function clearToken() { localStorage.removeItem(TOKEN_KEY); }
+
+  async function gh(path, opts = {}) {
+    const token = getToken();
+    const res = await fetch(`https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/${path}`, {
+      ...opts,
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "Accept": "application/vnd.github+json",
+        ...(opts.body ? { "Content-Type": "application/json" } : {}),
+        ...(opts.headers || {}),
+      },
+    });
+    if (res.status === 401 || res.status === 403) {
+      clearToken();
+      throw new Error("auth-failed");
+    }
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(`gh-failed:${res.status}:${body}`);
+    }
+    return res.status === 204 ? null : res.json();
+  }
+
+  async function checkWriteAccess() {
+    try {
+      const data = await gh("");
+      return !!(data.permissions && data.permissions.push);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // ---- State ----
+  let SECTIONS = [];
+  let existingCourseNumbers = new Set();
+  let extracted = null; // { courseId, title, coverPath, coverBlob, entryHtmlText, extraFiles: [{path, blob}] }
+
+  function showGateMessage(html, isErr) {
+    document.getElementById("gate-msg").innerHTML = `<p class="state-msg${isErr ? " err" : ""}">${html}</p>`;
+    document.getElementById("gate-msg").style.display = "";
+    document.getElementById("upload-form").style.display = "none";
+  }
+
+  async function init() {
+    const token = getToken();
+    if (!token) {
+      showGateMessage('لم يتم تسجيل الدخول. يرجى العودة إلى <a href="index.html">المكتبة</a> وإدخال الرمز أولاً.', true);
+      return;
+    }
+    const canWrite = await checkWriteAccess();
+    if (!canWrite) {
+      showGateMessage('رمز الوصول الحالي لا يملك صلاحية الكتابة في المستودع. يرجى استخدام رمز بصلاحية الكتابة، أو التواصل مع مسؤول المكتبة.', true);
+      return;
+    }
+
+    try {
+      const [sectionsRes, manifest] = await Promise.all([
+        fetch("sections.json").then(r => r.json()),
+        gh("contents/manifest.json", { headers: { "Accept": "application/vnd.github.raw+json" } }),
+      ]);
+      SECTIONS = sectionsRes;
+      const manifestData = typeof manifest === "string" ? JSON.parse(manifest) : manifest;
+      existingCourseNumbers = new Set((manifestData.books || []).map(b => String(b.course_number)));
+    } catch (e) {
+      showGateMessage("تعذّر تحميل بيانات الكلية/التخصصات أو قائمة الكتب الحالية. حاول تحديث الصفحة.", true);
+      return;
+    }
+
+    populateColleges();
+    document.getElementById("gate-msg").style.display = "none";
+    document.getElementById("upload-form").style.display = "";
+  }
+
+  function populateColleges() {
+    const sel = document.getElementById("college-select");
+    SECTIONS.forEach(college => {
+      const opt = document.createElement("option");
+      opt.value = college.slug;
+      opt.textContent = college.name;
+      sel.appendChild(opt);
+    });
+  }
+
+  function populateSpecialties(collegeSlug) {
+    const container = document.getElementById("specialty-list");
+    const college = SECTIONS.find(c => c.slug === collegeSlug);
+    if (!college || !(college.children || []).length) {
+      container.innerHTML = '<p class="hint">لا توجد تخصصات لهذه الكلية</p>';
+      return;
+    }
+    container.innerHTML = college.children.map(sp => `
+      <label>
+        <input type="checkbox" class="specialty-checkbox" value="${sp.slug}">
+        ${sp.name}
+      </label>
+    `).join("");
+    container.querySelectorAll(".specialty-checkbox").forEach(cb => cb.addEventListener("change", validateForm));
+  }
+
+  document.getElementById("college-select").addEventListener("change", (e) => {
+    populateSpecialties(e.target.value);
+    validateForm();
+  });
+
+  // ---- Zip handling ----
+  const dropzone = document.getElementById("dropzone");
+  const zipInput = document.getElementById("zip-input");
+  dropzone.addEventListener("click", () => zipInput.click());
+  dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("drag"); });
+  dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag"));
+  dropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropzone.classList.remove("drag");
+    if (e.dataTransfer.files[0]) handleZipFile(e.dataTransfer.files[0]);
+  });
+  zipInput.addEventListener("change", (e) => {
+    if (e.target.files[0]) handleZipFile(e.target.files[0]);
+  });
+
+  function setZipError(msg) {
+    const el = document.getElementById("zip-error");
+    el.textContent = msg || "";
+    el.classList.toggle("show", !!msg);
+  }
+  function setCourseIdError(msg) {
+    const el = document.getElementById("course-id-error");
+    el.textContent = msg || "";
+    el.classList.toggle("show", !!msg);
+  }
+
+  const COVER_RE = /^cover\.(png|jpe?g|svg|webp)$/i;
+
+  async function handleZipFile(file) {
+    document.getElementById("file-chip").textContent = `📦 ${file.name} (${(file.size / 1024).toFixed(0)} KB)`;
+    setZipError(""); setCourseIdError("");
+    document.getElementById("course-id").value = "";
+    document.getElementById("course-title").value = "";
+    extracted = null;
+
+    if (!file.name.toLowerCase().endsWith(".zip")) {
+      setZipError("الملف يجب أن يكون بصيغة ZIP.");
+      validateForm();
+      return;
+    }
+
+    try {
+      const zip = await JSZip.loadAsync(file);
+      const rootEntries = Object.values(zip.files).filter(f => !f.dir && !f.name.includes("/"));
+      const htmlAtRoot = rootEntries.filter(f => /\.html?$/i.test(f.name));
+
+      if (htmlAtRoot.length !== 1) {
+        setZipError(htmlAtRoot.length === 0
+          ? "لم يتم العثور على صفحة HTML رئيسية داخل الملف المضغوط (في المستوى الأعلى)."
+          : "تم العثور على أكثر من ملف HTML في المستوى الأعلى — يجب أن يحتوي الملف على صفحة واحدة فقط.");
+        validateForm();
+        return;
+      }
+
+      const entryEntry = htmlAtRoot[0];
+      const courseId = entryEntry.name.replace(/\.html?$/i, "");
+
+      const coverEntry = rootEntries.find(f => COVER_RE.test(f.name));
+      if (!coverEntry) {
+        setZipError("لم يتم العثور على صورة غلاف باسم cover.png / cover.jpg / cover.svg / cover.webp في المستوى الأعلى.");
+        validateForm();
+        return;
+      }
+
+      const entryHtmlText = await entryEntry.async("text");
+      const coverBlob = await coverEntry.async("blob");
+
+      // Optional supplementary chapters/files — carried over as-is, same
+      // relative path, so PDF/<name> and Docx/<name> land exactly where
+      // build_manifest.py (once extended) or a future "downloads" step
+      // expects to find them.
+      const extraFiles = [];
+      for (const entry of Object.values(zip.files)) {
+        if (entry.dir) continue;
+        if (/^(PDF|Docx)\//i.test(entry.name)) {
+          extraFiles.push({ path: entry.name, blob: await entry.async("blob") });
+        }
+      }
+
+      let title = courseId;
+      try {
+        const doc = new DOMParser().parseFromString(entryHtmlText, "text/html");
+        if (doc.title && doc.title.trim()) title = doc.title.trim();
+      } catch (e) { /* keep fallback title */ }
+
+      extracted = { courseId, title, coverEntry, coverBlob, entryHtmlText, extraFiles };
+
+      document.getElementById("course-id").value = courseId;
+      document.getElementById("course-title").value = title;
+
+      if (existingCourseNumbers.has(String(courseId))) {
+        setCourseIdError(`رقم المقرر "${courseId}" مستخدم بالفعل في المكتبة.`);
+      }
+    } catch (e) {
+      setZipError("تعذّر قراءة الملف المضغوط. تأكد أنه ملف ZIP سليم.");
+    }
+    validateForm();
+  }
+
+  document.getElementById("course-title").addEventListener("input", validateForm);
+
+  function selectedSpecialties() {
+    return [...document.querySelectorAll(".specialty-checkbox:checked")].map(cb => cb.value);
+  }
+
+  function validateForm() {
+    const college = document.getElementById("college-select").value;
+    const specialties = selectedSpecialties();
+    const title = document.getElementById("course-title").value.trim();
+    const spError = document.getElementById("specialty-error");
+
+    spError.classList.toggle("show", !!college && specialties.length === 0);
+    if (college && specialties.length === 0) spError.textContent = "اختر تخصصاً واحداً على الأقل.";
+
+    const ok = !!extracted
+      && !document.getElementById("zip-error").classList.contains("show")
+      && !document.getElementById("course-id-error").classList.contains("show")
+      && !!title
+      && !!college
+      && specialties.length > 0;
+
+    document.getElementById("submit-btn").disabled = !ok;
+    return ok;
+  }
+
+  // ---- Commit building ----
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function log(msg, cls) {
+    const el = document.getElementById("progress-log");
+    el.innerHTML += `<div class="${cls || ""}">${msg}</div>`;
+  }
+
+  document.getElementById("upload-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!validateForm()) return;
+
+    const submitBtn = document.getElementById("submit-btn");
+    submitBtn.disabled = true;
+    document.getElementById("progress-log").innerHTML = "";
+
+    const college = document.getElementById("college-select").value;
+    const specialties = selectedSpecialties();
+    const title = document.getElementById("course-title").value.trim();
+    const { courseId, coverEntry, coverBlob, entryHtmlText, extraFiles } = extracted;
+
+    const shared = specialties.length > 1;
+    const canonicalDir = shared ? `${college}/_shared/${courseId}` : `${college}/${specialties[0]}/${courseId}`;
+    const coverName = coverEntry.name;
+
+    const bookYaml =
+`# Metadata for course ${courseId}
+title: "${title.replace(/"/g, '\\"')}"
+course_number: "${courseId}"
+cover_image: ${coverName}
+`;
+
+    try {
+      log("...جارٍ تجهيز الملفات");
+      const files = [
+        { path: `${canonicalDir}/book.yaml`, content: bookYaml, encoding: "utf-8" },
+        { path: `${canonicalDir}/${courseId}.html`, content: entryHtmlText, encoding: "utf-8" },
+        { path: `${canonicalDir}/${coverName}`, content: await blobToBase64(coverBlob), encoding: "base64" },
+      ];
+      for (const extra of extraFiles) {
+        files.push({ path: `${canonicalDir}/${extra.path}`, content: await blobToBase64(extra.blob), encoding: "base64" });
+      }
+      if (shared) {
+        for (const sp of specialties) {
+          files.push({
+            path: `${college}/${sp}/${courseId}/book.yaml`,
+            content: `ref: "${courseId}"\n`,
+            encoding: "utf-8",
+          });
+        }
+      }
+
+      log("...جارٍ قراءة آخر إصدار من المستودع");
+      const ref = await gh("git/ref/heads/main");
+      const baseCommitSha = ref.object.sha;
+      const baseCommit = await gh(`git/commits/${baseCommitSha}`);
+      const baseTreeSha = baseCommit.tree.sha;
+
+      log(`...جارٍ رفع ${files.length} ملف(ات)`);
+      const blobs = [];
+      for (const f of files) {
+        const blob = await gh("git/blobs", {
+          method: "POST",
+          body: JSON.stringify({ content: f.content, encoding: f.encoding }),
+        });
+        blobs.push({ path: f.path, mode: "100644", type: "blob", sha: blob.sha });
+      }
+
+      log("...جارٍ إنشاء شجرة الملفات (tree)");
+      const tree = await gh("git/trees", {
+        method: "POST",
+        body: JSON.stringify({ base_tree: baseTreeSha, tree: blobs }),
+      });
+
+      log("...جارٍ إنشاء الـ commit");
+      const commit = await gh("git/commits", {
+        method: "POST",
+        body: JSON.stringify({
+          message: `Add book ${courseId}: ${title}`,
+          tree: tree.sha,
+          parents: [baseCommitSha],
+        }),
+      });
+
+      log("...جارٍ تحديث الفرع الرئيسي (main)");
+      await gh("git/refs/heads/main", {
+        method: "PATCH",
+        body: JSON.stringify({ sha: commit.sha }),
+      });
+
+      log("تم الرفع بنجاح ✓", "done");
+      showResult(true, commit.sha, courseId);
+    } catch (e) {
+      let msg = "حدث خطأ أثناء الرفع.";
+      if (e.message === "auth-failed") {
+        msg = "الرمز غير صالح أو انتهت صلاحيته. يرجى العودة لتسجيل الدخول من جديد.";
+      } else if (e.message.startsWith("gh-failed:409")) {
+        msg = "تم تحديث المستودع من جهة أخرى أثناء الرفع. يرجى إعادة المحاولة.";
+      }
+      log(msg, "fail");
+      submitBtn.disabled = false;
+    }
+  });
+
+  function showResult(ok, commitSha, courseId) {
+    document.getElementById("upload-form").style.display = "none";
+    const box = document.getElementById("result-box");
+    box.innerHTML = `
+      <p style="color:var(--ok); font-size:16px; font-weight:700;">تمت إضافة الكتاب ${courseId} ✓</p>
+      <p class="hint">الـ commit: <a href="https://github.com/${GH_OWNER}/${GH_REPO}/commit/${commitSha}" target="_blank">${commitSha.slice(0, 7)}</a></p>
+      <p class="hint">سيظهر الكتاب في المكتبة بعد اكتمال بناء manifest.json تلقائياً (عادة خلال دقيقة أو دقيقتين).</p>
+      <p><a class="back-link" href="index.html">‹ العودة إلى المكتبة</a></p>
+    `;
+    document.getElementById("result-card").style.display = "";
+  }
+
+  init();
+</script>
+</body>
+</html>

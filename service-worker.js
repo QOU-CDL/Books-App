@@ -22,6 +22,7 @@ const SHELL_CACHE = "library-shell-v1";
 const SHELL_FILES = [
   "./",
   "./index.html",
+  "./upload.html",          // write-access-gated add-book page; harmless to precache for read-only tokens, it just stays hidden behind the link
   "./manifest.webmanifest",
   "./sections.json",          // this app's own file — manifest.json is now on LIBRARY_BASE, not here
   "./university-logo.png",

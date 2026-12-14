@@ -71,6 +71,12 @@
   }
   .view-toggle button + button { border-right: 1px solid var(--border); }
   .view-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--chip-text); }
+  .add-book-link {
+    display: none; align-items: center; gap: 6px; border: 1px solid var(--accent);
+    color: var(--accent); background: none; border-radius: 10px; padding: 9px 13px;
+    font-family: inherit; font-size: 13px; text-decoration: none; cursor: pointer;
+  }
+  .add-book-link:hover { background: var(--accent); color: var(--chip-text); }
 
   main { max-width: 960px; margin: 0 auto; padding: 18px 20px 48px; }
   .count { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
@@ -237,6 +243,7 @@
         <button id="btn-change-college" class="change-college-link">تغيير الاختيار</button>
       </div>
       <div class="header-actions">
+        <a id="add-book-link" class="add-book-link" href="upload.html">+ إضافة كتاب</a>
         <div class="view-toggle" role="group" aria-label="طريقة العرض">
           <button id="btn-grid" aria-pressed="true" aria-label="عرض شبكة" title="عرض شبكة">▦</button>
           <button id="btn-list" aria-pressed="false" aria-label="عرض قائمة" title="عرض قائمة">☰</button>
@@ -305,6 +312,35 @@
     return res;
   }
 
+  // Shown only to tokens that can actually push to the repo — this is a UX
+  // convenience (hide the button for read-only tokens), not a security
+  // boundary: the real check happens again, server-side-equivalent, the
+  // moment upload.html tries to write. A fine-grained token scoped to
+  // read-only Contents can still report push:true here (that reflects the
+  // user's collaborator role, not the token's own scope), so a 403 on the
+  // actual write is still possible and must be handled there regardless.
+  async function checkWriteAccess() {
+    const token = getToken();
+    if (!token) return false;
+    try {
+      const res = await fetch(`https://api.github.com/repos/${GH_OWNER}/${GH_REPO}`, {
+        headers: { "Authorization": `Bearer ${token}`, "Accept": "application/vnd.github+json" },
+      });
+      if (res.status === 401 || res.status === 403) { clearToken(); return false; }
+      if (!res.ok) return false;
+      const data = await res.json();
+      return !!(data.permissions && data.permissions.push);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function refreshAddBookLink() {
+    const link = document.getElementById("add-book-link");
+    if (!link) return;
+    link.style.display = (await checkWriteAccess()) ? "inline-flex" : "none";
+  }
+
   async function getAssetBlobUrl(repoRelPath, mimeType) {
     if (assetBlobCache.has(repoRelPath)) return assetBlobCache.get(repoRelPath);
     const res = await fetchFromLibrary(repoRelPath);
@@ -354,6 +390,7 @@
         cover_image: b.cover_image,
       }));
       init();
+      refreshAddBookLink(); // fire-and-forget, never blocks the shelf from rendering
     } catch (e) {
       if (e.message === "no-token" || e.message === "auth-failed") {
         showTokenGate(e.message === "auth-failed" ? "الرمز غير صالح أو انتهت صلاحيته. يرجى إدخاله مجدداً." : "");
