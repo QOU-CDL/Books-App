@@ -231,7 +231,14 @@
 
   async function gh(path, opts = {}) {
     const token = getToken();
-    const res = await fetch(`https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/${path}`, {
+    // Building the URL with a trailing "/" when path is "" (the repo-root
+    // call used by checkWriteAccess) silently produces a different,
+    // 404-prone endpoint than the one real API docs/curl tests use —
+    // strip it so path:"" hits the exact same URL as /repos/{owner}/{repo}.
+    const url = path
+      ? `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/${path}`
+      : `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}`;
+    const res = await fetch(url, {
       ...opts,
       headers: {
         "Authorization": `Bearer ${token}`,
@@ -251,12 +258,23 @@
     return res.status === 204 ? null : res.json();
   }
 
+  // Returns { canWrite, reason } instead of a bare boolean so the gate
+  // message can tell "no token" / "auth failed" / "no push permission" /
+  // "unexpected error (network, rate limit, bad URL, ...)" apart — a bare
+  // false here previously hid a URL-construction bug behind a message that
+  // looked exactly like a real permissions problem.
   async function checkWriteAccess() {
+    const token = getToken();
+    if (!token) return { canWrite: false, reason: "no-token" };
     try {
       const data = await gh("");
-      return !!(data.permissions && data.permissions.push);
+      return data.permissions && data.permissions.push
+        ? { canWrite: true, reason: "ok" }
+        : { canWrite: false, reason: "no-push" };
     } catch (e) {
-      return false;
+      if (e.message === "auth-failed") return { canWrite: false, reason: "auth-failed" };
+      console.error("checkWriteAccess failed unexpectedly:", e);
+      return { canWrite: false, reason: "error:" + e.message };
     }
   }
 
@@ -272,14 +290,14 @@
   }
 
   async function init() {
-    const token = getToken();
-    if (!token) {
-      showGateMessage('لم يتم تسجيل الدخول. يرجى العودة إلى <a href="index.html">المكتبة</a> وإدخال الرمز أولاً.', true);
-      return;
-    }
-    const canWrite = await checkWriteAccess();
+    const { canWrite, reason } = await checkWriteAccess();
     if (!canWrite) {
-      showGateMessage('رمز الوصول الحالي لا يملك صلاحية الكتابة في المستودع. يرجى استخدام رمز بصلاحية الكتابة، أو التواصل مع مسؤول المكتبة.', true);
+      const messages = {
+        "no-token": 'لم يتم تسجيل الدخول. يرجى العودة إلى <a href="index.html">المكتبة</a> وإدخال الرمز أولاً.',
+        "auth-failed": 'الرمز غير صالح أو منتهي الصلاحية. يرجى تسجيل رمز جديد.',
+        "no-push": 'رمز الوصول الحالي لا يملك صلاحية الكتابة في المستودع. يرجى استخدام رمز بصلاحية الكتابة، أو التواصل مع مسؤول المكتبة.',
+      };
+      showGateMessage(messages[reason] || `حدث خطأ غير متوقع أثناء التحقق من الصلاحيات (${reason}). افتح أدوات المطوّر (Console) لمزيد من التفاصيل.`, true);
       return;
     }
 
