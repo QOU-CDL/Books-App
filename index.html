@@ -78,6 +78,33 @@
   }
   .add-book-link:hover { background: var(--accent); color: var(--chip-text); }
 
+  /* Token vault — dev/testing convenience, not part of the student-facing UI */
+  #token-switch-btn {
+    position: fixed; bottom: 16px; left: 16px; z-index: 40;
+    width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--border);
+    background: var(--surface); font-size: 18px; cursor: pointer;
+    box-shadow: 0 2px 6px rgba(0,0,0,.2); display: flex; align-items: center; justify-content: center;
+  }
+  #token-vault { border: none; border-radius: 14px; padding: 0; width: min(420px, 92vw); background: var(--surface); color: var(--ink); }
+  #token-vault::backdrop { background: rgba(0,0,0,.4); }
+  .vault-body { padding: 20px; }
+  .vault-body h3 { margin: 0 0 4px; font-size: 16px; }
+  .vault-body p.hint { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; }
+  .vault-row {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border);
+    border-radius: 8px; margin-bottom: 8px; font-size: 13px;
+  }
+  .vault-row.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .vault-row .vault-label { flex: 1; overflow: hidden; }
+  .vault-row .vault-label b { display: block; font-size: 13px; }
+  .vault-row .vault-label span { display: block; color: var(--muted); font-size: 11.5px; direction: ltr; text-align: right; }
+  .vault-row button { border: none; background: none; cursor: pointer; font-size: 12.5px; color: var(--accent); padding: 4px 6px; }
+  .vault-row button.del { color: var(--err, #a33a2f); }
+  .vault-add { display: flex; gap: 6px; margin-top: 12px; }
+  .vault-add input { flex: 1; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--ink); font-size: 13px; font-family: inherit; }
+  .vault-add input[name="label"] { flex: 0 0 90px; }
+  .vault-close { display: block; width: 100%; margin-top: 14px; padding: 10px; border: none; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); color: var(--ink); cursor: pointer; font-family: inherit; }
+
   main { max-width: 960px; margin: 0 auto; padding: 18px 20px 48px; }
   .count { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
   .state-msg { color: var(--muted); font-size: 14px; padding: 40px 0; text-align: center; }
@@ -267,6 +294,22 @@
   <div class="sheet" id="college-sheet-body"></div>
 </dialog>
 
+<!-- Dev/testing convenience: quickly switch between saved tokens without retyping -->
+<button id="token-switch-btn" title="تبديل رمز الوصول (للاختبار)">🔑</button>
+<dialog id="token-vault">
+  <div class="vault-body">
+    <h3>تبديل رمز الوصول</h3>
+    <p class="hint">للاختبار فقط — احفظ عدة رموز بأسماء مختصرة وبدّل بينها بضغطة واحدة.</p>
+    <div id="vault-list"></div>
+    <form class="vault-add" id="vault-add-form">
+      <input type="text" name="label" placeholder="تسمية" maxlength="20" required>
+      <input type="password" name="token" placeholder="الصق الرمز هنا" required>
+      <button type="submit" class="vault-close" style="width:auto; margin:0;">إضافة</button>
+    </form>
+    <button type="button" class="vault-close" id="vault-close-btn">إغلاق</button>
+  </div>
+</dialog>
+
 <script>
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("service-worker.js").catch(() => {});
@@ -292,6 +335,58 @@
   function getToken() { return localStorage.getItem(TOKEN_KEY); }
   function setToken(t) { localStorage.setItem(TOKEN_KEY, t); }
   function clearToken() { localStorage.removeItem(TOKEN_KEY); }
+
+  // ---- Token vault (dev/testing only) ----
+  // Saved tokens never leave this browser; they just sit in localStorage so
+  // switching the ACTIVE token (the one TOKEN_KEY points to, same key both
+  // pages read) is one click instead of a copy-paste round trip each time.
+  const VAULT_KEY = "gh_library_token_vault";
+  function getVault() { try { return JSON.parse(localStorage.getItem(VAULT_KEY)) || []; } catch (e) { return []; } }
+  function saveVault(list) { localStorage.setItem(VAULT_KEY, JSON.stringify(list)); }
+  function maskToken(t) { return t.length <= 8 ? "••••" : t.slice(0, 4) + "…" + t.slice(-4); }
+
+  function renderVault() {
+    const list = getVault();
+    const active = getToken();
+    const container = document.getElementById("vault-list");
+    container.innerHTML = list.length
+      ? list.map((entry, i) => `
+        <div class="vault-row${entry.token === active ? " active" : ""}">
+          <div class="vault-label"><b>${entry.label}</b><span>${maskToken(entry.token)}</span></div>
+          <button type="button" data-activate="${i}">${entry.token === active ? "نشط ✓" : "تفعيل"}</button>
+          <button type="button" class="del" data-delete="${i}">حذف</button>
+        </div>`).join("")
+      : `<p class="hint">لا توجد رموز محفوظة بعد.</p>`;
+
+    container.querySelectorAll("[data-activate]").forEach(btn => btn.addEventListener("click", () => {
+      setToken(list[+btn.dataset.activate].token);
+      location.reload(); // simplest way to re-run every check cleanly on the new token
+    }));
+    container.querySelectorAll("[data-delete]").forEach(btn => btn.addEventListener("click", () => {
+      list.splice(+btn.dataset.delete, 1);
+      saveVault(list);
+      renderVault();
+    }));
+  }
+
+  const tokenVaultDialog = document.getElementById("token-vault");
+  document.getElementById("token-switch-btn").addEventListener("click", () => {
+    renderVault();
+    tokenVaultDialog.showModal();
+  });
+  document.getElementById("vault-close-btn").addEventListener("click", () => tokenVaultDialog.close());
+  document.getElementById("vault-add-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const label = form.label.value.trim();
+    const token = form.token.value.trim();
+    if (!label || !token) return;
+    const list = getVault();
+    list.push({ label, token });
+    saveVault(list);
+    form.reset();
+    renderVault();
+  });
 
   async function fetchFromLibrary(relPath) {
     const token = getToken();
