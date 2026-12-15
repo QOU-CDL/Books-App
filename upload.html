@@ -80,6 +80,22 @@
   .result-box { text-align: center; padding: 10px 0; }
   .result-box a { color: var(--accent); }
 
+  #existing-location-box {
+    border: 1px solid var(--err); background: color-mix(in srgb, var(--err) 10%, transparent);
+    border-radius: 8px; padding: 10px 12px; margin-top: 8px; font-size: 13px;
+  }
+  #existing-location-box .loc-title { font-weight: 700; margin-bottom: 4px; }
+  #existing-location-box ul { margin: 4px 0 0; padding-inline-start: 18px; }
+  #existing-location-box li { margin-bottom: 2px; }
+
+  #location-diff-box {
+    border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent);
+    border-radius: 8px; padding: 10px 12px; margin-top: 10px; font-size: 13px;
+  }
+  #location-diff-box .loc-title { font-weight: 700; margin-bottom: 4px; }
+  #location-diff-box ul { margin: 4px 0 0; padding-inline-start: 18px; }
+  #location-diff-box li { margin-bottom: 2px; }
+
   /* Token vault — dev/testing convenience, not part of the student-facing UI */
   #token-switch-btn {
     position: fixed; bottom: 16px; left: 16px; z-index: 40;
@@ -129,6 +145,7 @@
     <label>رقم المقرر (يُستخرج تلقائياً من اسم ملف HTML)</label>
     <input type="text" id="course-id" readonly placeholder="سيظهر بعد رفع الملف">
     <p class="field-error" id="course-id-error"></p>
+    <div id="existing-location-box" style="display:none;"></div>
 
     <label>عنوان الكتاب (يُستخرج تلقائياً، يمكن تعديله)</label>
     <input type="text" id="course-title" placeholder="سيظهر بعد رفع الملف">
@@ -143,6 +160,7 @@
       <p class="hint">اختر الكلية أولاً</p>
     </div>
     <p class="field-error" id="specialty-error"></p>
+    <div id="location-diff-box" style="display:none;"></div>
 
     <button type="submit" class="primary" id="submit-btn" disabled>رفع الكتاب</button>
     <div class="progress-log" id="progress-log"></div>
@@ -280,7 +298,7 @@
 
   // ---- State ----
   let SECTIONS = [];
-  let existingCourseNumbers = new Set();
+  let manifestBooks = []; // full entries, so a collision can show WHERE the book already lives, not just that it does
   let extracted = null; // { courseId, title, coverPath, coverBlob, entryHtmlText, extraFiles: [{path, blob}] }
 
   function showGateMessage(html, isErr) {
@@ -308,7 +326,7 @@
       ]);
       SECTIONS = sectionsRes;
       const manifestData = typeof manifest === "string" ? JSON.parse(manifest) : manifest;
-      existingCourseNumbers = new Set((manifestData.books || []).map(b => String(b.course_number)));
+      manifestBooks = manifestData.books || [];
     } catch (e) {
       showGateMessage("تعذّر تحميل بيانات الكلية/التخصصات أو قائمة الكتب الحالية. حاول تحديث الصفحة.", true);
       return;
@@ -345,10 +363,95 @@
     container.querySelectorAll(".specialty-checkbox").forEach(cb => cb.addEventListener("change", validateForm));
   }
 
+  // Turns a manifest entry's section_path (e.g. ["كلية_...", "تخصص_..."])
+  // into a readable "كلية > تخصص" label using the same sections.json tree
+  // the college/specialty pickers use. "public" is a special top-level
+  // folder (university-wide, not part of the college tree) handled as
+  // its own case.
+  function resolveSectionLabel(sectionPath) {
+    if (!sectionPath || !sectionPath.length) return "—";
+    if (sectionPath[0] === "public") return "متاح لجميع الطلاب (قسم عام)";
+    const college = SECTIONS.find(c => c.slug === sectionPath[0]);
+    if (!college) return sectionPath.join(" / "); // fallback if a slug isn't in sections.json anymore
+    if (sectionPath.length === 1) return college.name;
+    const specialty = (college.children || []).find(s => s.slug === sectionPath[1]);
+    return specialty ? `${college.name} › ${specialty.name}` : `${college.name} / ${sectionPath[1]}`;
+  }
+
+  function showExistingLocations(courseId) {
+    const matches = manifestBooks.filter(b => String(b.course_number) === String(courseId));
+    const box = document.getElementById("existing-location-box");
+    if (!matches.length) { box.style.display = "none"; box.innerHTML = ""; return; }
+
+    const rows = matches.map(b => `<li>${resolveSectionLabel(b.section_path)}</li>`).join("");
+    box.innerHTML = `
+      <div class="loc-title">⚠ هذا الكتاب موجود بالفعل باسم "${matches[0].title}" في:</div>
+      <ul>${rows}</ul>
+    `;
+    box.style.display = "";
+    return matches;
+  }
+
   document.getElementById("college-select").addEventListener("change", (e) => {
     populateSpecialties(e.target.value);
     validateForm();
   });
+
+  // Pre-fills the picker from where the book already lives — only when
+  // every existing location sits under ONE college (this form only
+  // supports single-college-scoped sharing; a book that's already
+  // cross-college or "public" is left for the uploader to decide
+  // manually rather than guessed at). The user can still freely add or
+  // remove specialties afterward — whatever they end up with is what
+  // gets written; nothing here is sticky.
+  function autoSelectExistingLocation(matches) {
+    const nonPublic = matches.filter(m => m.section_path[0] !== "public");
+    const colleges = new Set(nonPublic.map(m => m.section_path[0]));
+    if (colleges.size !== 1) return; // ambiguous (cross-college or only "public") — leave blank
+
+    const collegeSlug = [...colleges][0];
+    const collegeSel = document.getElementById("college-select");
+    collegeSel.value = collegeSlug;
+    populateSpecialties(collegeSlug);
+
+    const specialtySlugs = new Set(nonPublic.map(m => m.section_path[1]).filter(Boolean));
+    document.querySelectorAll(".specialty-checkbox").forEach(cb => {
+      cb.checked = specialtySlugs.has(cb.value);
+    });
+    validateForm();
+  }
+
+  // Live "what will change" summary — recomputed every time the picker
+  // changes, so it always reflects "follow the user's current choice",
+  // not the auto-selected starting point.
+  function renderLocationDiff() {
+    const box = document.getElementById("location-diff-box");
+    if (!box) return;
+    const matches = extracted && extracted.existingMatches ? extracted.existingMatches : [];
+    if (!matches.length) { box.style.display = "none"; return; }
+
+    const college = document.getElementById("college-select").value;
+    const newSpecialties = selectedSpecialties();
+    const oldLabels = new Set(matches.map(m => m.section_path.join("/")));
+    const newLabels = new Set(newSpecialties.map(sp => `${college}/${sp}`));
+
+    const removed = matches.filter(m => !newLabels.has(m.section_path.join("/")));
+    const added = newSpecialties.filter(sp => !oldLabels.has(`${college}/${sp}`));
+
+    if (!removed.length && !added.length) { box.style.display = "none"; return; }
+
+    const collegeObj = SECTIONS.find(c => c.slug === college);
+    const specName = slug => (collegeObj && (collegeObj.children || []).find(s => s.slug === slug) || {}).name || slug;
+
+    box.innerHTML = `
+      <div class="loc-title">سيتم تنفيذ التغييرات التالية:</div>
+      <ul>
+        ${removed.map(m => `<li>🗑 حذف من: ${resolveSectionLabel(m.section_path)}</li>`).join("")}
+        ${added.map(sp => `<li>➕ إضافة إلى: ${collegeObj ? collegeObj.name : college} › ${specName(sp)}</li>`).join("")}
+      </ul>
+    `;
+    box.style.display = "";
+  }
 
   // ---- Zip handling ----
   const dropzone = document.getElementById("dropzone");
@@ -383,6 +486,7 @@
     setZipError(""); setCourseIdError("");
     document.getElementById("course-id").value = "";
     document.getElementById("course-title").value = "";
+    document.getElementById("existing-location-box").style.display = "none";
     extracted = null;
 
     if (!file.name.toLowerCase().endsWith(".zip")) {
@@ -440,8 +544,11 @@
       document.getElementById("course-id").value = courseId;
       document.getElementById("course-title").value = title;
 
-      if (existingCourseNumbers.has(String(courseId))) {
-        setCourseIdError(`رقم المقرر "${courseId}" مستخدم بالفعل في المكتبة.`);
+      const existing = showExistingLocations(courseId);
+      extracted.existingMatches = existing || [];
+      if (existing) {
+        setCourseIdError(`رقم المقرر "${courseId}" مستخدم بالفعل — تم تحديد موقعه الحالي أدناه تلقائياً، عدّله إن أردت نقله.`);
+        autoSelectExistingLocation(existing);
       }
     } catch (e) {
       setZipError("تعذّر قراءة الملف المضغوط. تأكد أنه ملف ZIP سليم.");
@@ -464,14 +571,19 @@
     spError.classList.toggle("show", !!college && specialties.length === 0);
     if (college && specialties.length === 0) spError.textContent = "اختر تخصصاً واحداً على الأقل.";
 
+    // A duplicate course id is no longer a blocking error — it's a
+    // supported "replace" case, informational only (course-id-error is
+    // just reused as the message element, not as a submit gate).
     const ok = !!extracted
       && !document.getElementById("zip-error").classList.contains("show")
-      && !document.getElementById("course-id-error").classList.contains("show")
       && !!title
       && !!college
       && specialties.length > 0;
 
     document.getElementById("submit-btn").disabled = !ok;
+    document.getElementById("submit-btn").textContent =
+      (extracted && extracted.existingMatches && extracted.existingMatches.length) ? "استبدال الكتاب" : "رفع الكتاب";
+    renderLocationDiff();
     return ok;
   }
 
@@ -540,7 +652,41 @@ cover_image: ${coverName}
       const baseCommit = await gh(`git/commits/${baseCommitSha}`);
       const baseTreeSha = baseCommit.tree.sha;
 
-      log(`...جارٍ رفع ${files.length} ملف(ات)`);
+      // ---- Replace case: clean-slate delete of every old path this course
+      // used to occupy, before writing the new structure. This is the same
+      // handling whether the shape changed (shared -> single, single ->
+      // shared, moved college) or not — rather than diffing old vs new
+      // specialty-by-specialty, every old folder this course_number lived
+      // in gets wiped, and the new picker selection gets written fresh.
+      const existingMatches = extracted.existingMatches || [];
+      let deletions = [];
+      if (existingMatches.length) {
+        log("...جارٍ تحديد المسارات القديمة لحذفها");
+        const oldFolders = new Set();
+        existingMatches.forEach(m => {
+          // the visible location itself (for a direct book this IS the
+          // content; for a shared stub this is just the tiny ref file)
+          oldFolders.add(`${m.section_path.join("/")}/${courseId}/`);
+          // the canonical shared folder, if this entry points at one
+          if (m.shared_from) oldFolders.add(m.shared_from);
+        });
+
+        const fullTree = await gh(`git/trees/${baseTreeSha}?recursive=1`);
+        if (fullTree.truncated) {
+          // GitHub caps recursive tree responses on very large repos; a
+          // truncated listing could miss old files to delete, which would
+          // leave stale content behind instead of a clean replace.
+          throw new Error("tree-truncated");
+        }
+        const newPaths = new Set(files.map(f => f.path));
+        deletions = fullTree.tree
+          .filter(entry => entry.type === "blob")
+          .filter(entry => [...oldFolders].some(prefix => entry.path.startsWith(prefix)))
+          .filter(entry => !newPaths.has(entry.path)) // a path we're about to overwrite doesn't need a separate delete
+          .map(entry => ({ path: entry.path, mode: "100644", type: "blob", sha: null }));
+      }
+
+      log(`...جارٍ رفع ${files.length} ملف(ات)${deletions.length ? ` وحذف ${deletions.length} ملف(ات) قديمة` : ""}`);
       const blobs = [];
       for (const f of files) {
         const blob = await gh("git/blobs", {
@@ -553,14 +699,18 @@ cover_image: ${coverName}
       log("...جارٍ إنشاء شجرة الملفات (tree)");
       const tree = await gh("git/trees", {
         method: "POST",
-        body: JSON.stringify({ base_tree: baseTreeSha, tree: blobs }),
+        body: JSON.stringify({ base_tree: baseTreeSha, tree: [...blobs, ...deletions] }),
       });
 
       log("...جارٍ إنشاء الـ commit");
+      const oldLocLabels = existingMatches.map(m => resolveSectionLabel(m.section_path)).join(", ");
+      const commitMsg = existingMatches.length
+        ? `Replace book ${courseId}: ${title}\n\nPreviously at: ${oldLocLabels}`
+        : `Add book ${courseId}: ${title}`;
       const commit = await gh("git/commits", {
         method: "POST",
         body: JSON.stringify({
-          message: `Add book ${courseId}: ${title}`,
+          message: commitMsg,
           tree: tree.sha,
           parents: [baseCommitSha],
         }),
@@ -580,6 +730,8 @@ cover_image: ${coverName}
         msg = "الرمز غير صالح أو انتهت صلاحيته. يرجى العودة لتسجيل الدخول من جديد.";
       } else if (e.message.startsWith("gh-failed:409")) {
         msg = "تم تحديث المستودع من جهة أخرى أثناء الرفع. يرجى إعادة المحاولة.";
+      } else if (e.message === "tree-truncated") {
+        msg = "المستودع كبير جداً بحيث تعذّر حصر كل الملفات القديمة بأمان. يرجى حذف الموقع القديم يدوياً أو مراجعة مسؤول المكتبة.";
       }
       log(msg, "fail");
       submitBtn.disabled = false;
