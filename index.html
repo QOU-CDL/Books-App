@@ -428,6 +428,11 @@
     try {
       const res = await fetch(`https://api.github.com/repos/${GH_OWNER}/${GH_REPO}`, {
         headers: { "Authorization": `Bearer ${token}`, "Accept": "application/vnd.github+json" },
+        // GitHub doesn't send Vary: Authorization on this endpoint, so the
+        // browser's HTTP cache can serve a DIFFERENT token's cached
+        // response for this exact URL if we don't force a fresh request —
+        // which is exactly why switching tokens looked like it "stuck".
+        cache: "no-store",
       });
       if (res.status === 401 || res.status === 403) { clearToken(); return false; }
       if (!res.ok) return false;
@@ -491,6 +496,7 @@
         file: b.file || "index.html",
         section_path: b.section_path,
         cover_image: b.cover_image,
+        downloads: b.downloads || {}, // { pdf: ["PDF/x.pdf", ...], docx: ["Docx/00.docx", ...] } — absent/empty means no extra files for this book
       }));
       init();
       refreshAddBookLink(); // fire-and-forget, never blocks the shelf from rendering
@@ -540,11 +546,19 @@
     });
   }
 
-  function downloadMenuHtml(id) {
+  function downloadMenuHtml(book) {
+    const extra = [];
+    if (book.downloads && book.downloads.pdf && book.downloads.pdf.length) {
+      extra.push(`<button data-action="pdf-zip" data-id="${book.id}">⬇ ملفات PDF (ZIP)</button>`);
+    }
+    if (book.downloads && book.downloads.docx && book.downloads.docx.length) {
+      extra.push(`<button data-action="docx-zip" data-id="${book.id}">⬇ ملفات Docx (ZIP)</button>`);
+    }
     return `
-      <div class="download-menu" data-menu-for="${id}">
-        <button data-action="file" data-id="${id}">⬇ الكتاب فقط</button>
-        <button data-action="zip" data-id="${id}">⬇ كتاب + الغلاف (ZIP)</button>
+      <div class="download-menu" data-menu-for="${book.id}">
+        <button data-action="file" data-id="${book.id}">⬇ الكتاب فقط</button>
+        <button data-action="zip" data-id="${book.id}">⬇ كتاب + الغلاف (ZIP)</button>
+        ${extra.join("")}
       </div>`;
   }
 
@@ -557,7 +571,7 @@
         <span class="cover-wrap">
           <img data-book-id="${b.id}" alt="${b.title}" loading="lazy">
           <button class="download-btn" data-id="${b.id}" title="تنزيل">⬇</button>
-          ${downloadMenuHtml(b.id)}
+          ${downloadMenuHtml(b)}
         </span>
         <span class="meta">
           <span class="id">${b.id.split("/").pop()}</span>
@@ -579,7 +593,7 @@
         </span>
         <span style="position:relative;">
           <button class="download-btn" data-id="${b.id}" title="تنزيل">⬇</button>
-          ${downloadMenuHtml(b.id)}
+          ${downloadMenuHtml(b)}
         </span>
       </div>
     `).join("");
@@ -754,6 +768,24 @@
     triggerDownload(zipBlob, `${book.course_number}.zip`);
   }
 
+  // Zips every file manifest.json listed under book.downloads.pdf /
+  // .docx — those paths are exact (e.g. "Docx/00.docx"), so this fetches
+  // precisely what the manifest says exists, no directory probing.
+  async function downloadFolderAsZip(book, key, folderLabel) {
+    const files = (book.downloads && book.downloads[key]) || [];
+    if (!files.length) return; // menu item shouldn't be visible without these, but guard anyway
+
+    const zip = new JSZip();
+    await Promise.all(files.map(async (relPath) => {
+      const res = await fetchFromLibrary(book.path + relPath);
+      const blob = await res.blob();
+      zip.file(relPath.split("/").pop(), blob); // flat inside the zip — folderLabel already says what it is
+    }));
+
+    const zipBlob = await zip.generateAsync({ type: "blob" });
+    triggerDownload(zipBlob, `${book.course_number}-${folderLabel}.zip`);
+  }
+
   function closeAllDownloadMenus() {
     shelf.querySelectorAll(".download-menu.open").forEach(m => m.classList.remove("open"));
   }
@@ -794,10 +826,15 @@
       const book = books.find(b => b.id === menuAction.dataset.id);
       closeAllDownloadMenus();
       if (!book) return;
-      if (menuAction.dataset.action === "file") {
+      const action = menuAction.dataset.action;
+      if (action === "file") {
         withDownloadButton(menuAction, () => downloadCurrentBookFileOnly(book));
-      } else {
+      } else if (action === "zip") {
         withDownloadButton(menuAction, () => downloadCurrentBookZip(book));
+      } else if (action === "pdf-zip") {
+        withDownloadButton(menuAction, () => downloadFolderAsZip(book, "pdf", "pdf"));
+      } else if (action === "docx-zip") {
+        withDownloadButton(menuAction, () => downloadFolderAsZip(book, "docx", "docx"));
       }
       return;
     }

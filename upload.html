@@ -269,6 +269,7 @@
       : `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}`;
     const res = await fetch(url, {
       ...opts,
+      cache: "no-store", // see the note on checkWriteAccess in index.html — same stale-cache-across-tokens risk applies here
       headers: {
         "Authorization": `Bearer ${token}`,
         "Accept": "application/vnd.github+json",
